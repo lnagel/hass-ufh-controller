@@ -25,7 +25,8 @@ Coordinator._async_update_data()
     │
     ├─► controller.handle_observation_period_transition(now) → force_update
     │       ├─► Update observation_start and period_elapsed
-    │       └─► On a new period: reset used_duration, return force_update=True
+    │       └─► On a new period: back-calculate anti-windup, reset used_duration,
+    │           snapshot duty cycle, return force_update=True
     │
     ├─► Refresh pending entities (not yet reported by HA)
     │
