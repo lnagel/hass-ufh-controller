@@ -660,11 +660,8 @@ def build_zone_data(user_input: dict[str, Any]) -> dict[str, Any]:
         ),
         "presets": dict(DEFAULT_PRESETS),
     }
-    if (
-        CONF_NOMINAL_FLOW_RATE in user_input
-        and user_input[CONF_NOMINAL_FLOW_RATE] is not None
-    ):
-        data[CONF_NOMINAL_FLOW_RATE] = user_input[CONF_NOMINAL_FLOW_RATE]
+    if (flow_rate := user_input.get(CONF_NOMINAL_FLOW_RATE)) is not None:
+        data[CONF_NOMINAL_FLOW_RATE] = flow_rate
     return data
 
 
@@ -913,7 +910,7 @@ class UFHControllerOptionsFlowHandler(config_entries.OptionsFlow):
                     self.hass.config_entries.async_update_subentry(
                         self.config_entry,
                         subentry,
-                        data={"timing": new_timing},
+                        data={**subentry.data, "timing": new_timing},
                     )
                     break
 
@@ -1070,36 +1067,29 @@ class UFHControllerOptionsFlowHandler(config_entries.OptionsFlow):
                     flow_scheduling = stored
                 break
 
+        errors: dict[str, str] = {}
         if user_input is not None:
-            new_flow: dict[str, float] = {}
-            if (
-                CONF_OPTIMAL_FLOW_RATE_MIN in user_input
-                and user_input[CONF_OPTIMAL_FLOW_RATE_MIN] is not None
+            new_flow = {
+                key: value
+                for key in (CONF_OPTIMAL_FLOW_RATE_MIN, CONF_OPTIMAL_FLOW_RATE_MAX)
+                if (value := user_input.get(key)) is not None
+            }
+            if new_flow.get(CONF_OPTIMAL_FLOW_RATE_MIN, 0.0) > new_flow.get(
+                CONF_OPTIMAL_FLOW_RATE_MAX, float("inf")
             ):
-                new_flow[CONF_OPTIMAL_FLOW_RATE_MIN] = user_input[
-                    CONF_OPTIMAL_FLOW_RATE_MIN
-                ]
-            if (
-                CONF_OPTIMAL_FLOW_RATE_MAX in user_input
-                and user_input[CONF_OPTIMAL_FLOW_RATE_MAX] is not None
-            ):
-                new_flow[CONF_OPTIMAL_FLOW_RATE_MAX] = user_input[
-                    CONF_OPTIMAL_FLOW_RATE_MAX
-                ]
+                errors["base"] = "flow_rate_min_exceeds_max"
+            else:
+                # Update the controller subentry with new flow scheduling
+                for subentry in self.config_entry.subentries.values():
+                    if subentry.subentry_type == SUBENTRY_TYPE_CONTROLLER:
+                        self.hass.config_entries.async_update_subentry(
+                            self.config_entry,
+                            subentry,
+                            data={**subentry.data, "flow_scheduling": new_flow},
+                        )
+                        break
 
-            # Update the controller subentry with new flow scheduling
-            for subentry in self.config_entry.subentries.values():
-                if subentry.subentry_type == SUBENTRY_TYPE_CONTROLLER:
-                    existing_data = dict(subentry.data)
-                    existing_data["flow_scheduling"] = new_flow
-                    self.hass.config_entries.async_update_subentry(
-                        self.config_entry,
-                        subentry,
-                        data=existing_data,
-                    )
-                    break
-
-            return self.async_create_entry(title="", data={})
+                return self.async_create_entry(title="", data={})
 
         return self.async_show_form(
             step_id="flow_scheduling",
@@ -1139,6 +1129,7 @@ class UFHControllerOptionsFlowHandler(config_entries.OptionsFlow):
                     ),
                 }
             ),
+            errors=errors,
         )
 
 
@@ -1207,12 +1198,9 @@ class ZoneSubentryFlowHandler(ConfigSubentryFlow):
                 "circuit_type": user_input.get("circuit_type", CircuitType.REGULAR),
                 "window_sensors": user_input.get("window_sensors", []),
             }
-            # Handle optional flow rate (store if provided, remove if cleared)
-            if (
-                CONF_NOMINAL_FLOW_RATE in user_input
-                and user_input[CONF_NOMINAL_FLOW_RATE] is not None
-            ):
-                new_data[CONF_NOMINAL_FLOW_RATE] = user_input[CONF_NOMINAL_FLOW_RATE]
+            # Store the optional flow rate, or drop it when cleared
+            if (flow_rate := user_input.get(CONF_NOMINAL_FLOW_RATE)) is not None:
+                new_data[CONF_NOMINAL_FLOW_RATE] = flow_rate
             else:
                 new_data.pop(CONF_NOMINAL_FLOW_RATE, None)
             LOGGER.debug("Updating zone entities: %s", new_data["id"])

@@ -86,14 +86,14 @@
       },
       "flow_scheduling": {
         "title": "Flow Scheduling",
-        "description": "Configure flow rate bounds for zone scheduling. When set, the controller constrains how many zones can be ON simultaneously to keep aggregate flow within these bounds.",
+        "description": "Configure aggregate flow rate bounds for zones with a nominal flow rate. Zones without one are not constrained.",
         "data": {
           "optimal_flow_rate_min": "Minimum flow rate",
           "optimal_flow_rate_max": "Maximum flow rate"
         },
         "data_description": {
-          "optimal_flow_rate_min": "Suppress boiler heat request when aggregate flow from requesting zones is below this value (latent heat mode). Leave empty to disable.",
-          "optimal_flow_rate_max": "Maximum aggregate flow rate. Zones are scheduled to keep total flow at or below this limit. Leave empty to disable flow constraint."
+          "optimal_flow_rate_min": "Below this aggregate flow, closed valves wait for more demand and the heat request is suppressed (latent heat mode). Leave empty to disable.",
+          "optimal_flow_rate_max": "Valves open by remaining quota while aggregate flow stays at or below this limit. A single zone may always open. Leave empty to disable."
         }
       },
       "zone_entities": {
@@ -138,7 +138,8 @@
       }
     },
     "error": {
-      "dhw_priority_requires_sensor": "Absolute priority needs a DHW active sensor to detect when charging starts and stops. Without one it would never close any circuit. Configure the sensor, or choose a different priority."
+      "dhw_priority_requires_sensor": "Absolute priority needs a DHW active sensor to detect when charging starts and stops. Without one it would never close any circuit. Configure the sensor, or choose a different priority.",
+      "flow_rate_min_exceeds_max": "The minimum flow rate cannot be above the maximum flow rate."
     }
   },
   "config_subentries": {

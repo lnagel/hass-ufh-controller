@@ -107,6 +107,7 @@ async def test_zone_subentry_user_create_zone_with_options(
             "kp": 40.0,
             "ki": 0.03,
             "kd": 0.1,
+            "nominal_flow_rate": 2.5,
         },
     )
 
@@ -120,6 +121,7 @@ async def test_zone_subentry_user_create_zone_with_options(
     assert result["data"]["pid"]["kp"] == 40.0
     assert result["data"]["pid"]["ki"] == 0.03
     assert result["data"]["pid"]["kd"] == 0.1
+    assert result["data"]["nominal_flow_rate"] == 2.5
 
 
 async def test_zone_subentry_user_duplicate_error(
@@ -278,6 +280,50 @@ async def test_zone_subentry_update_zone_entities(
     assert updated_subentry.data["valve_switch"] == "switch.new_valve"
     assert updated_subentry.data["circuit_type"] == "flush"
     assert updated_subentry.data["window_sensors"] == ["binary_sensor.new_window"]
+
+
+async def test_zone_subentry_update_nominal_flow_rate(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test the nominal flow rate is stored, then dropped when cleared."""
+    mock_config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    zone_subentry = next(
+        subentry
+        for subentry in mock_config_entry.subentries.values()
+        if subentry.subentry_type == SUBENTRY_TYPE_ZONE
+    )
+    entities = {
+        "name": zone_subentry.data["name"],
+        "temp_sensor": zone_subentry.data["temp_sensor"],
+        "valve_switch": zone_subentry.data["valve_switch"],
+    }
+
+    async def update(user_input: dict[str, Any]) -> dict[str, Any]:
+        result = await hass.config_entries.subentries.async_init(
+            (mock_config_entry.entry_id, SUBENTRY_TYPE_ZONE),
+            context={
+                "source": config_entries.SOURCE_RECONFIGURE,
+                "subentry_id": zone_subentry.subentry_id,
+            },
+        )
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"],
+            user_input={"next_step_id": "zone_entities"},
+        )
+        await hass.config_entries.subentries.async_configure(
+            result["flow_id"], user_input=user_input
+        )
+        updated = mock_config_entry.subentries[zone_subentry.subentry_id]
+        return dict(updated.data)
+
+    data = await update({**entities, "nominal_flow_rate": 2.5})
+    assert data["nominal_flow_rate"] == 2.5
+
+    data = await update(entities)
+    assert "nominal_flow_rate" not in data
 
 
 async def test_zone_subentry_temperature_control_form(
