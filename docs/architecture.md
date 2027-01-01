@@ -23,9 +23,15 @@ Each coordinator update cycle follows this flow:
 ```
 Coordinator._async_update_data()
     │
-    ├─► Update observation period (observation_start, period_elapsed)
+    ├─► controller.handle_observation_period_transition(now) → force_update
+    │       ├─► Update observation_start and period_elapsed
+    │       └─► On a new period: reset used_duration, return force_update=True
     │
-    ├─► Update DHW state from HA entity
+    ├─► Refresh pending entities (not yet reported by HA)
+    │
+    ├─► controller.update_dhw_state(dhw_active, now, sensor_available)
+    │
+    ├─► controller.set_outdoor_temp(outdoor_temp) → supply_target_temp
     │
     ├─► For each zone:
     │       ├─► Read raw temperature from HA
@@ -45,22 +51,27 @@ Coordinator._async_update_data()
     ├─► controller.evaluate(now) → ControllerActions
     │       ├─► Return no actions while initializing
     │       ├─► Close all valves and clear requests in fail-safe (except off mode)
-    │       ├─► Evaluate regular zones first
-    │       ├─► Compute flush_request
-    │       ├─► Evaluate flush zones
-    │       ├─► Aggregate pump_request and heat_request from flowing zones
+    │       ├─► Otherwise evaluate the operation mode; in heat mode:
+    │       │       ├─► Evaluate regular zones first
+    │       │       ├─► Compute flush_request
+    │       │       ├─► Evaluate flush zones
+    │       │       └─► Aggregate pump_request and heat_request from flowing zones
     │       ├─► Close valves of zones in fail-safe
+    │       ├─► Clear heat_request without pump_request
+    │       ├─► Derive summer_mode from mode, heat_request and fail-safe state
     │       └─► Return actions (valves, pump_request, heat_request, flush_request, summer_mode)
     │
-    ├─► Execute returned actions:
+    ├─► Execute returned actions (all resent when force_update):
     │       ├─► Store pump_request, heat_request and flush_request in controller state
     │       ├─► Valve actions via switch services
     │       ├─► Pump request via switch service (if present)
     │       ├─► Heat request via switch service (if present)
     │       └─► Summer mode via select service (if present)
     │
-    └─► Save state to storage
+    └─► Return state for entities
 ```
+
+After each refresh, the coordinator saves state to storage in a background task.
 
 ## Design Principles
 
