@@ -38,7 +38,7 @@ PulseTime3 9100;
 PulseTime4 9100;
 ```
 
-The controller's force-update mechanism re-sends valve commands at least once per observation period, which keeps the PulseTime from expiring. In between, a relay already in its target state receives no command.
+The controller's force-update mechanism re-sends valve commands at least once per observation period, which keeps the PulseTime from expiring during normal operation.
 
 ## Relay Status Reporting
 

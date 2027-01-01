@@ -96,7 +96,7 @@ The zone evaluation follows a priority-based decision tree:
 
 The controller computes a single heat request signal from all zones with active flow:
 - Only zones with `flow=True` (valve confirmed fully open) are considered
-- Zones in fail-safe never contribute, even while their closing valve still reports flow
+- Zones in fail-safe never contribute; while their closing valve still reports flow they keep only the pump request on
 - A zone contributes to the heat request when its `remaining_duration` exceeds the `closing_warning_duration` (zone won't close imminently)
 - If any qualifying zone needs heat, the boiler heat request is enabled
 - While a DHW block is in force both the heat request and the pump request are suppressed outright. Thermal actuators take minutes to close, so a circuit still reports flow immediately after DHW asserts; without this the controller would ask the boiler to fire mid-charge and keep an independent circulation pump pushing cylinder-temperature water through the closing circuit.
@@ -106,5 +106,6 @@ The controller computes a single heat request signal from all zones with active 
 When a summer mode entity is configured and the controller is in automatic mode:
 - If heat is requested and summer mode is not "winter": switch to "winter" (enables heating circuit)
 - If no heat is requested and summer mode is not "summer": switch to "summer" (disables heating circuit, saves energy)
+- If the controller or any zone is in fail-safe: switch to "auto" (see [Fault Isolation](fault_isolation.md#summer-mode-safety))
 
 ---

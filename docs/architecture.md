@@ -10,7 +10,7 @@ This document describes the layered architecture of the UFH Controller and the r
 
 **Controller** (Pure decision engine)
 - Holds global config/state (status, mode, timing, DHW, flush)
-- `evaluate()` returns all actions (valves, heat_request, flush_request, summer_mode) with no side effects
+- `evaluate()` returns all actions (valves, pump_request, heat_request, flush_request, summer_mode) with no side effects
 
 **Zone** (Single-zone control)
 - Owns config, PID controller, and mutable state
@@ -31,6 +31,7 @@ Coordinator._async_update_data()
     │       ├─► Read raw temperature from HA
     │       ├─► zone.update_temperature(raw_temp, dt)
     │       ├─► zone.update_pid(dt, mode)
+    │       ├─► zone.update_requested_duration(observation_period)
     │       ├─► Query Recorder for valve position and window state
     │       ├─► zone.update_historical(valve_position, window)
     │       ├─► zone.update_supply_coefficient(supply_temp, supply_target_temp)
@@ -39,19 +40,22 @@ Coordinator._async_update_data()
     │       ├─► Sync valve state from HA entity
     │       └─► zone.update_failure_state(now, temp_unavail, valve_unavail)
     │
+    ├─► controller.update_status(now, has_pending_entities)
+    │
     ├─► controller.evaluate(now) → ControllerActions
     │       ├─► Return no actions while initializing
     │       ├─► Close all valves and clear requests in fail-safe (except off mode)
     │       ├─► Evaluate regular zones first
     │       ├─► Compute flush_request
     │       ├─► Evaluate flush zones
-    │       ├─► Aggregate heat_request from flowing zones
+    │       ├─► Aggregate pump_request and heat_request from flowing zones
     │       ├─► Close valves of zones in fail-safe
-    │       └─► Return actions (valves, heat_request, flush_request, summer_mode)
+    │       └─► Return actions (valves, pump_request, heat_request, flush_request, summer_mode)
     │
     ├─► Execute returned actions:
-    │       ├─► Store heat_request in controller state
+    │       ├─► Store pump_request, heat_request and flush_request in controller state
     │       ├─► Valve actions via switch services
+    │       ├─► Pump request via switch service (if present)
     │       ├─► Heat request via switch service (if present)
     │       └─► Summer mode via select service (if present)
     │
