@@ -219,11 +219,11 @@ class ZoneRuntime:
             temp_unavailable: Whether temperature reading is unavailable.
 
         """
-        if temp_unavailable or self.state.current is None:
+        if self.state.current is None:
             # No temperature reading - maintain last duty cycle
             return
 
-        if self._should_pause_pid(controller_mode):
+        if self._should_pause_pid(controller_mode, temp_unavailable=temp_unavailable):
             return
 
         self.pid.update(
@@ -232,17 +232,23 @@ class ZoneRuntime:
             dt=dt,
         )
 
-    def _should_pause_pid(self, controller_mode: OperationMode) -> bool:
+    def _should_pause_pid(
+        self, controller_mode: OperationMode, *, temp_unavailable: bool
+    ) -> bool:
         """
         Check if PID integration should be paused.
 
         Args:
             controller_mode: Current controller operation mode.
+            temp_unavailable: Whether temperature reading is unavailable.
 
         Returns:
             True if PID should be paused.
 
         """
+        if temp_unavailable:
+            return True
+
         # Only heat mode uses PID-based control
         if controller_mode != OperationMode.HEAT:
             return True
