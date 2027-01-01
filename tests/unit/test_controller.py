@@ -1,5 +1,6 @@
 """Test heating controller core logic."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -725,6 +726,39 @@ class TestRequestFieldsFromEvaluate:
         assert actions.valve_actions["living_room"] == ZoneAction.TURN_OFF
         assert actions.pump_request is True
         assert actions.heat_request is False
+
+    @pytest.mark.parametrize(
+        ("bedroom_status", "expected_heat"),
+        [(ZoneStatus.NORMAL, True), (ZoneStatus.FAIL_SAFE, False)],
+    )
+    def test_heat_mode_min_flow_counts_requesting_zones(
+        self,
+        basic_config: ControllerConfig,
+        bedroom_status: ZoneStatus,
+        expected_heat: bool,
+    ) -> None:
+        """Test a closing fail-safe zone's flow does not count toward the minimum."""
+        config = replace(
+            basic_config,
+            optimal_flow_rate_min=3.0,
+            zones=[replace(zc, nominal_flow_rate=2.0) for zc in basic_config.zones],
+        )
+        controller = HeatingController(
+            config, started_at=NOW, status=ControllerStatus.DEGRADED
+        )
+
+        for zone_id in ("living_room", "bedroom"):
+            setup_zone_pid(controller, zone_id, 20.0, 60.0)
+            setup_zone_historical(controller, zone_id, valve_position=0.9, window=False)
+            runtime = controller.get_zone_runtime(zone_id)
+            runtime.state.valve_state = ValveState.ON
+            runtime.state.requested_duration = 3600.0
+            runtime.state.used_duration = 0.0
+        controller.get_zone_runtime("bedroom").state.zone_status = bedroom_status
+
+        actions = controller.evaluate(now=datetime.now(UTC))
+        assert actions.pump_request is True
+        assert actions.heat_request is expected_heat
 
     def test_heat_mode_without_flow_no_requests(
         self, basic_config: ControllerConfig

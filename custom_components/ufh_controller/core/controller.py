@@ -594,9 +594,10 @@ class HeatingController:
         # below the configured minimum (latent heat mode)
         if heat_request and self.config.optimal_flow_rate_min is not None:
             total_active_flow = sum(
-                rt.config.nominal_flow_rate
-                for rt in self._zones.values()
-                if rt.state.flow and rt.config.nominal_flow_rate is not None
+                flow_rate
+                for zone_id in remaining_durations
+                if (flow_rate := self._zones[zone_id].config.nominal_flow_rate)
+                is not None
             )
             if total_active_flow < self.config.optimal_flow_rate_min:
                 heat_request = False
