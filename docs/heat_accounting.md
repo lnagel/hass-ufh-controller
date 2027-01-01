@@ -57,7 +57,7 @@ the valve cannot run for less wall clock time than the quota it needs to deliver
 
 At 50% supply coefficient, 300 seconds of remaining quota translates to an estimated 600 seconds of wall clock
 time — enough to justify opening the valve even though the raw quota is below the minimum run time threshold.
-At 200%, the division would yield 300 seconds, but the cap keeps the estimate at the full 600 seconds of
+At 200%, the division would yield 150 seconds, but the cap keeps the estimate at the full 300 seconds of
 remaining quota.
 
 This adjustment does **not** affect the closing warning duration, which remains in scheduled heating duration

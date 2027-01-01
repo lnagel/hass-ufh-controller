@@ -13,7 +13,7 @@ Each zone tracks its own operational status:
 | `degraded` | Temperature sensor or valve entity unavailable; using last-known duty cycle |
 | `fail_safe` | No successful update within timeout; valve forced closed |
 
-**Initializing:** No valve actions are taken until all zones have valid readings and exit initialization. Entities remain available using restored state from storage.
+**Initializing:** No valve actions are taken until the configured entities have reported (or 2 minutes have passed) and at least one zone has exited initialization. Entities remain available using restored state from storage.
 
 **Degraded:** Zone keeps operating. While the temperature is unavailable, PID is paused at the last-known duty cycle and setpoint changes take effect once readings return. Triggered by temperature sensor unavailability or valve entity unavailability.
 
@@ -35,8 +35,9 @@ Derived from zone statuses:
 
 | Condition | Controller Status |
 |-----------|-------------------|
-| All zones normal | `normal` |
-| Some zones failing, at least one normal | `degraded` |
+| All zones initializing | `initializing` |
+| No zones failing, at least one normal | `normal` |
+| Some zones failing, not all in fail-safe | `degraded` |
 | All zones in fail-safe | `fail_safe` |
 
 A controller-level fault can then raise this status, but never lower it, so the controller can report `fail_safe` with every zone healthy. The only one today is an unreadable DHW sensor under [`absolute` priority](configuration.md#dhw_priority).
