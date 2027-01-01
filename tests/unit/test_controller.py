@@ -492,6 +492,24 @@ class TestPIDIntegrationPause:
         assert runtime.pid.state.integral == initial_integral
         assert runtime.pid.state.duty_cycle == initial_duty_cycle
 
+    def test_pid_paused_with_stale_temperature(
+        self, basic_config: ControllerConfig
+    ) -> None:
+        """Test PID is paused when sensor is unavailable but last temp is retained."""
+        controller = HeatingController(basic_config, started_at=NOW)
+
+        # First update with valid temp
+        setup_zone_pid(controller, "living_room", 20.0, 60.0)
+        runtime = controller.get_zone_runtime("living_room")
+        initial_state = runtime.pid.state
+        assert initial_state is not None
+
+        # Sensor unavailable - current still holds the last reading
+        runtime.state.temp_unavailable = True
+        setup_zone_pid(controller, "living_room", 20.0, 60.0)
+
+        assert runtime.pid.state == initial_state
+
 
 class TestUpdateZoneHistorical:
     """Test update_zone_historical method."""

@@ -805,6 +805,8 @@ class UFHControllerDataUpdateCoordinator(
                 zone_id,
             )
 
+        runtime.state.temp_unavailable = temp_unavailable
+
         # Update PID controller
         runtime.update_pid(dt, self._controller.mode)
 

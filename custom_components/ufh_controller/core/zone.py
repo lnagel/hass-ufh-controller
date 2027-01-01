@@ -91,6 +91,7 @@ class ZoneState:
     current: float | None = None  # EMA-smoothed temperature (full precision)
     display_temp: float | None = None  # Quantized temperature with hysteresis
     setpoint: float = DEFAULT_SETPOINT["default"]
+    temp_unavailable: bool = False
 
     # Valve state
     valve_state: ValveState = ValveState.UNKNOWN
@@ -236,6 +237,9 @@ class ZoneRuntime:
             True if PID should be paused.
 
         """
+        if self.state.temp_unavailable:
+            return True
+
         # Only heat mode uses PID-based control
         if controller_mode != OperationMode.HEAT:
             return True
