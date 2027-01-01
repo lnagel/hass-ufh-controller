@@ -359,22 +359,26 @@ class ZoneRuntime:
             # Fallback: simple accumulation
             self.state.used_duration += dt
 
-    def apply_period_end_back_calculation(self, observation_period: int) -> None:
+    def apply_period_end_back_calculation(
+        self, observation_period: int, controller_mode: OperationMode
+    ) -> None:
         """
         Apply back-calculation anti-windup at observation period boundary.
 
         Compares actual delivery (used_duration) against the duty cycle
         derived from the last convergence point (last_requested_duration)
         and corrects the integral term to prevent windup when the valve
-        couldn't deliver the commanded output.
+        couldn't deliver the commanded output. Skipped while PID integration
+        is paused, as a paused integral does not wind up.
 
         Args:
             observation_period: Full observation period in seconds.
+            controller_mode: Current controller operation mode.
 
         """
         if self.pid.state is None:
             return
-        if not self.state.enabled:
+        if self._should_pause_pid(controller_mode):
             return
         if self.state.last_action_at is None:
             return

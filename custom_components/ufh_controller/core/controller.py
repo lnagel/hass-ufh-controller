@@ -807,7 +807,8 @@ class HeatingController:
         This method:
         1. Updates observation_start and period_elapsed
         2. Detects if we've transitioned to a new observation period
-        3. Resets used_duration for all zones on period transition
+        3. On period transition, applies back-calculation anti-windup (except
+           after startup), resets used_duration and marks convergence points
         4. Updates last_force_update timestamp
 
         Args:
@@ -835,7 +836,9 @@ class HeatingController:
             if not is_first_period:
                 observation_period = timing.observation_period
                 for runtime in self._zones.values():
-                    runtime.apply_period_end_back_calculation(observation_period)
+                    runtime.apply_period_end_back_calculation(
+                        observation_period, self._state.mode
+                    )
             for runtime in self._zones.values():
                 runtime.reset_used_duration()
                 runtime.mark_convergence_point(now)

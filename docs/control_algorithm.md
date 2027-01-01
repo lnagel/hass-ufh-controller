@@ -41,6 +41,7 @@ To prevent integral windup during periods when heating is blocked or irrelevant,
 When paused:
 - The integral term is frozen at its current value
 - The duty cycle is maintained at its last calculated value
+- No back-calculation correction is applied at the period boundary
 
 This prevents the common problem of integral windup where the integral term accumulates while the room temperature is unstable after a window opening, which would cause overshoot when normal control resumes.
 

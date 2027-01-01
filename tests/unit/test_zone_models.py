@@ -592,7 +592,7 @@ class TestZoneRuntimeBackCalculation:
         # Zone only delivered 360s out of 7200s = 5% actual
         zone_runtime.state.used_duration = 360.0
 
-        zone_runtime.apply_period_end_back_calculation(7200)
+        zone_runtime.apply_period_end_back_calculation(7200, OperationMode.HEAT)
 
         # Kt = 0.001/50 = 0.00002
         # correction = 0.00002 * (5 - 50) * 7200 = -6.48
@@ -600,8 +600,23 @@ class TestZoneRuntimeBackCalculation:
         assert zone_runtime.pid.state is not None
         assert zone_runtime.pid.state.integral == pytest.approx(23.52)
 
-    def test_no_correction_zone_disabled(self, zone_runtime: ZoneRuntime) -> None:
-        """Skipped when zone disabled."""
+    @pytest.mark.parametrize(
+        ("field", "value", "mode"),
+        [
+            ("enabled", False, OperationMode.HEAT),  # zone disabled
+            ("window", True, OperationMode.HEAT),  # window open
+            ("temp_unavailable", True, OperationMode.HEAT),  # sensor unavailable
+            ("enabled", True, OperationMode.FLUSH),  # not heat mode
+        ],
+    )
+    def test_no_correction_while_pid_paused(
+        self,
+        zone_runtime: ZoneRuntime,
+        field: str,
+        value: bool,
+        mode: OperationMode,
+    ) -> None:
+        """Skipped while PID integration is paused."""
         zone_runtime.pid.set_state(
             PIDState(
                 current=20.0,
@@ -615,9 +630,9 @@ class TestZoneRuntimeBackCalculation:
         zone_runtime.state.last_action_at = NOW
         zone_runtime.state.last_requested_duration = 3600.0
         zone_runtime.state.used_duration = 360.0
-        zone_runtime.state.enabled = False
+        setattr(zone_runtime.state, field, value)
 
-        zone_runtime.apply_period_end_back_calculation(7200)
+        zone_runtime.apply_period_end_back_calculation(7200, mode)
 
         assert zone_runtime.pid.state is not None
         assert zone_runtime.pid.state.integral == 30.0  # Unchanged
@@ -641,7 +656,7 @@ class TestZoneRuntimeBackCalculation:
         # 50% of 7200 = 3600s delivered exactly
         zone_runtime.state.used_duration = 3600.0
 
-        zone_runtime.apply_period_end_back_calculation(7200)
+        zone_runtime.apply_period_end_back_calculation(7200, OperationMode.HEAT)
 
         assert zone_runtime.pid.state is not None
         assert zone_runtime.pid.state.integral == 30.0  # Unchanged
@@ -651,7 +666,7 @@ class TestZoneRuntimeBackCalculation:
         assert zone_runtime.pid.state is None
         zone_runtime.state.used_duration = 360.0
 
-        zone_runtime.apply_period_end_back_calculation(7200)
+        zone_runtime.apply_period_end_back_calculation(7200, OperationMode.HEAT)
 
         assert zone_runtime.pid.state is None
 
@@ -681,7 +696,7 @@ class TestZoneRuntimeBackCalculation:
         # Valve ran for min_run_time: 900s / 7200s = 12.5% actual
         zone_runtime.state.used_duration = 900.0
 
-        zone_runtime.apply_period_end_back_calculation(7200)
+        zone_runtime.apply_period_end_back_calculation(7200, OperationMode.HEAT)
 
         # Kt = 0.001/50 = 0.00002
         # correction = 0.00002 * (12.5 - 15) * 7200 = 0.00002 * -2.5 * 7200 = -0.36
@@ -761,7 +776,7 @@ class TestZoneRuntimeMarkConvergencePoint:
         runtime = ZoneRuntime(config=config, pid=pid, state=state)
 
         # No convergence point set (last_action_at is None)
-        runtime.apply_period_end_back_calculation(7200)
+        runtime.apply_period_end_back_calculation(7200, OperationMode.HEAT)
 
         assert runtime.pid.state is not None
         assert runtime.pid.state.integral == 30.0  # Unchanged
