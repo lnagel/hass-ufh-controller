@@ -114,6 +114,17 @@ observation period.
 - **DHW interruption** — a 20-minute domestic hot water priority event suspends
   zone heating; all zones recover afterwards
 
+### Flow Control (`test_flow_control.py`)
+
+Five zones at 2 L/min each share a 4–6 L/min flow window, so at most three
+valves are open at a time.
+
+- **Reach setpoint** — every zone settles within ±1 °C through time-sharing
+- **Integral stays bounded** — deferred zones do not ratchet to the clamp
+- **Fair allocation** — the coldest zone receives the most runtime
+- **Minimum flow** — a single zone below the minimum never opens, and
+  back-calculation keeps its integral bounded
+
 ## Running the Tests
 
 ```bash
@@ -138,5 +149,6 @@ tests/simulations/
 ├── test_borderline_duty.py  # Min-run-time quantization edge cases
 ├── test_anti_windup.py      # Integral clamping and back-calculation
 ├── test_disturbance.py      # Perturbation recovery
-└── test_multi_zone.py       # Multi-zone quota, saturation, DHW priority
+├── test_multi_zone.py       # Multi-zone quota, saturation, DHW priority
+└── test_flow_control.py     # Flow-constrained scheduling
 ```

@@ -113,7 +113,7 @@ class TestFlowControl:
 
         log = harness.run(72 * 3600)
 
-        # Collect total used_duration per zone (sum of max per observation period)
+        # Sum the logged used_duration per zone after the first day
         used_durations: dict[str, float] = {}
         for zid in zone_ids:
             entries = log.zone_entries_after(zid, 24 * 3600)

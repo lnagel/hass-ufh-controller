@@ -2,13 +2,31 @@
 Flow-rate-aware zone scheduling for Underfloor Heating Controller.
 
 This module provides post-processing of zone actions to constrain aggregate
-flow rate within configured bounds. It is called in heat mode after regular
-and flush zones are evaluated.
+flow rate within configured bounds. It is called in heat mode on the regular
+zone actions, before flush circuits are evaluated.
 """
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from .zone import ZoneAction, ZoneRuntime
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+
+def aggregate_flow(
+    zone_ids: Iterable[str], zones: dict[str, ZoneRuntime]
+) -> float | None:
+    """Sum the zones' nominal flow rates, or None if any zone has none."""
+    total = 0.0
+    for zone_id in zone_ids:
+        flow_rate = zones[zone_id].config.nominal_flow_rate
+        if flow_rate is None:
+            return None
+        total += flow_rate
+    return total
 
 
 def _enforce_max_flow(
@@ -18,6 +36,7 @@ def _enforce_max_flow(
 ) -> None:
     """Demote TURN_ON candidates that would exceed max aggregate flow (in-place)."""
     # Committed flow from zones that are staying on
+    any_running = any(action == ZoneAction.STAY_ON for action in result.values())
     committed_flow = 0.0
     for zone_id, action in result.items():
         if action == ZoneAction.STAY_ON:
@@ -45,11 +64,10 @@ def _enforce_max_flow(
     candidates.sort(key=lambda c: c[1], reverse=True)
 
     for zone_id, _remaining_quota, flow_rate in candidates:
-        if committed_flow + flow_rate <= max_flow:
+        # With no other zone running, a single zone is never starved
+        if committed_flow + flow_rate <= max_flow or not any_running:
             committed_flow += flow_rate
-        elif committed_flow == 0.0:
-            # No other zones running — never starve a single zone
-            committed_flow += flow_rate
+            any_running = True
         else:
             result[zone_id] = ZoneAction.STAY_OFF
 
@@ -74,6 +92,8 @@ def apply_flow_constraint(
     Min-flow: After max-flow admission, if total prospective flow (STAY_ON +
     admitted TURN_ON) is below the minimum, all TURN_ON are demoted to STAY_OFF.
     Opening valves when the boiler won't fire (insufficient flow) is wasteful.
+    If a prospective zone has no nominal_flow_rate the total is unknown, and
+    nothing is demoted.
 
     Args:
         desired_actions: Zone ID → ZoneAction from evaluate_zone().
@@ -93,14 +113,15 @@ def apply_flow_constraint(
     # Min-flow: if total prospective flow < min, don't open new zones.
     # Boiler won't fire with insufficient flow — opening valves is wasteful.
     if optimal_flow_rate_min is not None:
-        total_flow = 0.0
-        for zid, action in result.items():
-            if action not in (ZoneAction.TURN_ON, ZoneAction.STAY_ON):
-                continue
-            flow = zones[zid].config.nominal_flow_rate
-            if flow is not None:
-                total_flow += flow
-        if total_flow < optimal_flow_rate_min:
+        total_flow = aggregate_flow(
+            (
+                zid
+                for zid, action in result.items()
+                if action in (ZoneAction.TURN_ON, ZoneAction.STAY_ON)
+            ),
+            zones,
+        )
+        if total_flow is not None and total_flow < optimal_flow_rate_min:
             result = {
                 zid: (ZoneAction.STAY_OFF if a == ZoneAction.TURN_ON else a)
                 for zid, a in result.items()

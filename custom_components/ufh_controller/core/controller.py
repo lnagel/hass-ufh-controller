@@ -27,7 +27,7 @@ from custom_components.ufh_controller.const import (
 from .heating_curve import HeatingCurveConfig, calculate_supply_target
 from .history import get_observation_start
 from .pid import PIDController
-from .scheduler import apply_flow_constraint
+from .scheduler import aggregate_flow, apply_flow_constraint
 from .zone import (
     CircuitType,
     ZoneAction,
@@ -534,6 +534,18 @@ class HeatingController:
                     runtime.state, self._state, self.config.timing
                 )
 
+        # Keep aggregate flow of regular zones within the configured bounds
+        if (
+            self.config.optimal_flow_rate_max is not None
+            or self.config.optimal_flow_rate_min is not None
+        ):
+            valve_actions = apply_flow_constraint(
+                desired_actions=valve_actions,
+                zones=self._zones,
+                optimal_flow_rate_min=self.config.optimal_flow_rate_min,
+                optimal_flow_rate_max=self.config.optimal_flow_rate_max,
+            )
+
         # Phase 2: Compute flush_request based on regular zone actions
         any_regular_on = any(
             action in {ZoneAction.TURN_ON, ZoneAction.STAY_ON}
@@ -558,18 +570,6 @@ class HeatingController:
                     flush_request=flush_request,
                 )
 
-        # Phase 4: Apply flow constraint to ALL zones together
-        if (
-            self.config.optimal_flow_rate_max is not None
-            or self.config.optimal_flow_rate_min is not None
-        ):
-            valve_actions = apply_flow_constraint(
-                desired_actions=valve_actions,
-                zones=self._zones,
-                optimal_flow_rate_min=self.config.optimal_flow_rate_min,
-                optimal_flow_rate_max=self.config.optimal_flow_rate_max,
-            )
-
         # Pump request: any zone with confirmed flow, unless DHW holds us closed
         pump_request = not self._state.dhw_block and any(
             rt.state.flow for rt in self._zones.values()
@@ -593,13 +593,11 @@ class HeatingController:
         # Flow minimum gating: suppress heat request when aggregate flow is
         # below the configured minimum (latent heat mode)
         if heat_request and self.config.optimal_flow_rate_min is not None:
-            total_active_flow = sum(
-                flow_rate
-                for zone_id in remaining_durations
-                if (flow_rate := self._zones[zone_id].config.nominal_flow_rate)
-                is not None
-            )
-            if total_active_flow < self.config.optimal_flow_rate_min:
+            total_flow = aggregate_flow(remaining_durations, self._zones)
+            if (
+                total_flow is not None
+                and total_flow < self.config.optimal_flow_rate_min
+            ):
                 heat_request = False
 
         return ControllerActions(

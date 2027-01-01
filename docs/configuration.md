@@ -632,7 +632,7 @@ The target supply temperature at the cold design point. This is the maximum supp
 
 ### Flow Scheduling
 
-Optional bounds on the aggregate flow through the open circuits, applied in `heat` mode. With both bounds unset, or no zone flow rates configured, valves are scheduled as without them. See [Flow Constraint](control_algorithm.md#flow-constraint).
+Optional bounds on the aggregate flow through the open regular circuits, applied in `heat` mode. Flush circuits are not constrained. With both bounds unset, or no zone flow rates configured, valves are scheduled as without them. See [Flow Constraint](control_algorithm.md#flow-constraint).
 
 #### nominal_flow_rate
 
@@ -641,7 +641,7 @@ Optional bounds on the aggregate flow through the open circuits, applied in `hea
 **Range:** 0.1-20.0 L/min
 **Config location:** Zone subentry → `data.nominal_flow_rate`
 
-The water flow through this zone's circuit while its valve is open, as read from the manifold flow meter. Zones without a flow rate are never held back by the flow bounds and do not count toward them.
+The water flow through this zone's circuit while its valve is open, as read from the manifold flow meter. Zones without a flow rate are never held back by the flow bounds and do not count toward the maximum. While one would be open, the aggregate flow is unknown and the minimum does not apply.
 
 #### optimal_flow_rate_min
 

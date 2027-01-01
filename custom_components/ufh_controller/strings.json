@@ -86,14 +86,14 @@
       },
       "flow_scheduling": {
         "title": "Flow Scheduling",
-        "description": "Configure aggregate flow rate bounds for zones with a nominal flow rate. Zones without one are not constrained.",
+        "description": "Configure aggregate flow rate bounds for regular zones with a nominal flow rate. Zones without one, and flush circuits, are not constrained.",
         "data": {
           "optimal_flow_rate_min": "Minimum flow rate",
           "optimal_flow_rate_max": "Maximum flow rate"
         },
         "data_description": {
           "optimal_flow_rate_min": "Below this aggregate flow, closed valves wait for more demand and the heat request is suppressed (latent heat mode). Leave empty to disable.",
-          "optimal_flow_rate_max": "Valves open by remaining quota while aggregate flow stays at or below this limit. A single zone may always open. Leave empty to disable."
+          "optimal_flow_rate_max": "Valves open by remaining quota while aggregate flow stays at or below this limit. A single zone may always open when no other zone is running. Leave empty to disable."
         }
       },
       "zone_entities": {

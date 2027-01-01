@@ -80,6 +80,21 @@ class TestMaxFlowEnforcement:
         assert result["z0"] == ZoneAction.TURN_ON
         assert result["z1"] == ZoneAction.STAY_OFF
 
+    def test_unrated_running_zone_prevents_never_starve(self) -> None:
+        """A running zone without flow rate still counts as running."""
+        zones = {
+            "z0": _make_runtime("z0", nominal_flow_rate=None),
+            "z1": _make_runtime("z1", nominal_flow_rate=8.0),
+        }
+        actions = {"z0": ZoneAction.STAY_ON, "z1": ZoneAction.TURN_ON}
+
+        result = apply_flow_constraint(
+            actions, zones, optimal_flow_rate_min=None, optimal_flow_rate_max=5.0
+        )
+
+        assert result["z0"] == ZoneAction.STAY_ON
+        assert result["z1"] == ZoneAction.STAY_OFF
+
 
 class TestMinFlowEnforcement:
     """Tests for min-flow constraint in apply_flow_constraint."""
@@ -105,6 +120,31 @@ class TestMinFlowEnforcement:
         )
 
         assert result["z0"] == ZoneAction.STAY_ON
+
+    def test_unrated_turn_on_not_demoted(self) -> None:
+        """A zone without flow rate is never held back by the minimum."""
+        zones = {"z0": _make_runtime("z0", nominal_flow_rate=None)}
+        actions = {"z0": ZoneAction.TURN_ON}
+
+        result = apply_flow_constraint(
+            actions, zones, optimal_flow_rate_min=4.0, optimal_flow_rate_max=None
+        )
+
+        assert result["z0"] == ZoneAction.TURN_ON
+
+    def test_unrated_running_zone_makes_total_unknown(self) -> None:
+        """With an unrated zone on, the total is unknown and nothing is demoted."""
+        zones = {
+            "z0": _make_runtime("z0", nominal_flow_rate=None),
+            "z1": _make_runtime("z1", nominal_flow_rate=2.0),
+        }
+        actions = {"z0": ZoneAction.STAY_ON, "z1": ZoneAction.TURN_ON}
+
+        result = apply_flow_constraint(
+            actions, zones, optimal_flow_rate_min=4.0, optimal_flow_rate_max=None
+        )
+
+        assert result["z1"] == ZoneAction.TURN_ON
 
     def test_sufficient_flow_allows_turn_on(self) -> None:
         """TURN_ON allowed when total flow meets min threshold."""
