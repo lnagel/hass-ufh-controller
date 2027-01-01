@@ -123,6 +123,6 @@ Entity availability is determined by a combination of coordinator status and zon
 - **Climate unavailable when temp sensor fails:** Prevents "unknown" states from being recorded to history
 - **Zone sensors/binary sensors unavailable during FAIL_SAFE:** Zone not participating in control, values would be misleading
 
-**Note:** Controller-level entities (mode select, zone counting sensors, status binary sensor) remain available regardless of individual zone status.
+**Note:** Controller-level entities (mode select, zone counting sensors, status binary sensor) remain available regardless of individual zone status. While the controller is in fail-safe, the Pump Request, Heat Request and Flush Request binary sensors report off.
 
 ---

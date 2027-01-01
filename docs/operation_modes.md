@@ -12,7 +12,8 @@ Default mode. Full PID control with quota-based scheduling.
 - Window blocking active
 - DHW priority active (if configured), at the configured `dhw_priority` level
 - Post-DHW residual heat capture active (if configured)
-- Boiler summer_mode follows heat request, or "auto" when any zone is in fail-safe
+- Boiler summer_mode follows heat request, or "auto" when the controller or any zone
+  is in fail-safe
   (see [Fault Isolation](fault_isolation.md#summer-mode-safety))
 
 ### Flush Mode (`flush`)

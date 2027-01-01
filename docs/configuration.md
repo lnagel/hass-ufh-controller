@@ -495,7 +495,7 @@ The fault escalates in two stages, matching how zone failures already escalate:
 | Stage | When | Effect |
 |-------|------|--------|
 | Block | First control cycle that cannot read the sensor | All circuits closed, both deadlines held, controller status `degraded` |
-| Escalation | Fault sustained for 1 hour | Controller status `fail_safe`; valves closed in every mode except `off`, and boiler summer mode set to `auto` |
+| Escalation | Fault sustained for 1 hour | Controller status `fail_safe`; valves closed in every mode except `off`, and in `heat` mode boiler summer mode set to `auto` |
 
 The deadlines are held rather than advanced, because an unreadable sensor gives nothing to detect a DHW end from. When the sensor returns, the recovery hold-off is timed from the moment visibility was regained.
 
