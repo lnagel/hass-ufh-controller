@@ -235,7 +235,8 @@ class TestFailSafeActions:
         hass.states.async_set("switch.zone1_valve", "on")
 
         # Mock switch service
-        hass.services.async_register("switch", "turn_off", AsyncMock())
+        turn_off = AsyncMock()
+        hass.services.async_register("switch", "turn_off", turn_off)
         hass.services.async_register("switch", "turn_on", AsyncMock())
 
         coordinator = UFHControllerDataUpdateCoordinator(hass, mock_config_entry)
@@ -262,6 +263,8 @@ class TestFailSafeActions:
             await coordinator.async_refresh()
 
         assert coordinator.status == ControllerStatus.FAIL_SAFE
+        turn_off.assert_awaited_once()
+        assert turn_off.call_args.args[0].data["entity_id"] == "switch.zone1_valve"
         assert runtime.state.valve_state == ValveState.OFF
         assert coordinator.data["controller"]["pump_request"] is False
         assert coordinator.data["controller"]["heat_request"] is False

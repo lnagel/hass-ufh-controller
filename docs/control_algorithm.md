@@ -64,14 +64,16 @@ See [Heat Accounting](heat_accounting.md) for detailed documentation.
 
 The zone evaluation follows a priority-based decision tree:
 
-1. **Absolute DHW priority:** If `dhw_priority` is `absolute` and DHW is charging (or the `dhw_recovery_time` hold-off has not expired), every circuit is driven closed. This overrides all the steps below, including the already-on and end-of-period-freeze paths, because the hazard it guards against is hydraulic rather than thermal — see [dhw_priority](configuration.md#dhw_priority).
+1. **Disabled or fail-safe:** A disabled zone or a zone in fail-safe is driven closed.
 
-2. **Flush circuit priority:** If flush is enabled and DHW has recently ended with no regular circuits currently running, flush circuits turn on to capture latent heat from the boiler.
+2. **Absolute DHW priority:** If `dhw_priority` is `absolute` and DHW is charging (or the `dhw_recovery_time` hold-off has not expired), every circuit is driven closed. This overrides all the steps below, including the already-on and end-of-period-freeze paths, because the hazard it guards against is hydraulic rather than thermal — see [dhw_priority](configuration.md#dhw_priority).
 
-3. **End-of-period freeze:** When less than `min_run_time` remains in the observation period, valve positions are frozen to prevent unnecessary cycling at period boundaries.
+3. **Flush circuit priority:** If flush is enabled and DHW has recently ended with no regular circuits currently running, flush circuits turn on to capture latent heat from the boiler.
 
-4. **Quota-based scheduling:** For zones that haven't met their quota:
-   - If valve is already on: stay on (commands are re-sent to prevent relay timeout)
+4. **End-of-period freeze:** When less than `min_run_time` remains in the observation period, valve positions are frozen to prevent unnecessary cycling at period boundaries.
+
+5. **Quota-based scheduling:** For zones that haven't met their quota:
+   - If valve is already on: stay on
    - If estimated wall clock runtime is less than `min_run_time`: stay off (not worth a short run).
      When a supply coefficient is available, remaining quota is converted to estimated wall clock time
      (capped at remaining quota so coefficients above 100% never shorten the estimate):
@@ -80,7 +82,7 @@ The zone evaluation follows a priority-based decision tree:
    - If `dhw_priority` is `partial` (the default), DHW is active and this is a regular circuit currently off: stay off. Circuits already running are left alone; `parallel` skips this check entirely.
    - Otherwise: turn on
 
-5. **Quota met:** For zones that have met their quota:
+6. **Quota met:** For zones that have met their quota:
    - If valve is on: turn off
    - If valve is off: stay off
 

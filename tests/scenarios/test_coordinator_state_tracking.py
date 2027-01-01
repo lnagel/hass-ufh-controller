@@ -141,7 +141,7 @@ async def test_fail_safe_sets_expected_state_for_summer_mode(
     as external.
     """
     mock_config_entry_all_entities.add_to_hass(hass)
-    hass.states.async_set("sensor.zone1_temp", "20.5")
+    hass.states.async_set("sensor.zone1_temp", "unavailable")
     hass.states.async_set("switch.zone1_valve", "on")
     hass.states.async_set("select.summer_mode", "winter")
 
@@ -155,7 +155,6 @@ async def test_fail_safe_sets_expected_state_for_summer_mode(
     )
 
     # The only zone has been failing for longer than the fail-safe timeout
-    hass.states.async_set("sensor.zone1_temp", "unavailable")
     zone1 = coordinator.controller.get_zone_runtime("zone1")
     zone1.state.last_successful_update = datetime.now(UTC) - timedelta(
         seconds=FAIL_SAFE_TIMEOUT + 60

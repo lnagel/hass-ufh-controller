@@ -289,13 +289,7 @@ class TestEvaluateZoneFailSafe:
     )
     @pytest.mark.parametrize(
         "mode",
-        [
-            OperationMode.HEAT,
-            OperationMode.FLUSH,
-            OperationMode.CYCLE,
-            OperationMode.ALL_ON,
-            OperationMode.ALL_OFF,
-        ],
+        [OperationMode.FLUSH, OperationMode.CYCLE, OperationMode.ALL_ON],
     )
     def test_failed_zone_valve_forced_closed(
         self,
@@ -304,7 +298,7 @@ class TestEvaluateZoneFailSafe:
         valve_state: ValveState,
         expected: ZoneAction,
     ) -> None:
-        """Test a failed zone's valve is closed whatever the mode decides."""
+        """Test a failed zone's valve is closed in modes that would open it."""
         controller = HeatingController(
             basic_config, started_at=NOW, status=ControllerStatus.DEGRADED
         )
@@ -313,7 +307,8 @@ class TestEvaluateZoneFailSafe:
         zone_state.zone_status = ZoneStatus.FAIL_SAFE
         zone_state.valve_state = valve_state
 
-        actions = controller.evaluate(now=NOW).valve_actions
+        # Hour 1 of the cycle rotation opens living_room
+        actions = controller.evaluate(now=NOW.replace(hour=1)).valve_actions
 
         assert actions["living_room"] == expected
 

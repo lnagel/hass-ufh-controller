@@ -543,7 +543,7 @@ def evaluate_zone(  # noqa: PLR0911
         # Zone still needs heating this period
 
         if valve_on:
-            # Already on - stay on (re-send to prevent relay timeout)
+            # Already on - stay on
             return ZoneAction.STAY_ON
 
         remaining_quota = zone.requested_duration - zone.used_duration

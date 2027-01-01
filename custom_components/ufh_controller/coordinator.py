@@ -632,7 +632,6 @@ class UFHControllerDataUpdateCoordinator(
         self._controller.state.pump_request = actions.pump_request
         self._controller.state.heat_request = actions.heat_request
 
-        # Execute valve actions
         await self._execute_valve_actions(
             actions.valve_actions, force_update=force_update
         )
