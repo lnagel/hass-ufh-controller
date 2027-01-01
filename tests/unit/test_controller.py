@@ -699,6 +699,32 @@ class TestRequestFieldsFromEvaluate:
         assert actions.pump_request is True
         assert actions.heat_request is True
 
+    def test_heat_mode_failed_zone_requests_no_heat(
+        self, basic_config: ControllerConfig
+    ) -> None:
+        """Test a failed zone still flowing while it closes requests no heat."""
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.DEGRADED
+        )
+
+        setup_zone_pid(controller, "living_room", 20.0, 60.0)
+        setup_zone_historical(
+            controller,
+            "living_room",
+            valve_position=0.9,
+            window=False,
+        )
+        runtime = controller.get_zone_runtime("living_room")
+        runtime.state.valve_state = ValveState.ON
+        runtime.state.requested_duration = 3600.0
+        runtime.state.used_duration = 0.0
+        runtime.state.zone_status = ZoneStatus.FAIL_SAFE
+
+        actions = controller.evaluate(now=datetime.now(UTC))
+        assert actions.valve_actions["living_room"] == ZoneAction.TURN_OFF
+        assert actions.pump_request is True
+        assert actions.heat_request is False
+
     def test_heat_mode_without_flow_no_requests(
         self, basic_config: ControllerConfig
     ) -> None:
@@ -1067,6 +1093,28 @@ class TestComputeActionsWithFlushZones:
 
         # Flush zone should be in valve_actions (was evaluated via phase 3)
         assert "bathroom" in actions.valve_actions
+
+    def test_failed_regular_zone_does_not_block_flush(
+        self, flush_config: ControllerConfig
+    ) -> None:
+        """Test a failed regular zone with demand does not hold off flush."""
+        controller = HeatingController(
+            flush_config, started_at=NOW, status=ControllerStatus.DEGRADED
+        )
+        controller.state.flush_enabled = True
+        controller.state.flush_until = NOW + timedelta(minutes=5)
+
+        setup_zone_pid(controller, "living_room", 20.0, 60.0)
+        living_room = controller.get_zone_runtime("living_room")
+        living_room.update_requested_duration(7200)
+        living_room.state.valve_state = ValveState.ON
+        living_room.state.zone_status = ZoneStatus.FAIL_SAFE
+        controller.get_zone_state("bathroom").valve_state = ValveState.OFF
+
+        actions = controller.evaluate(now=NOW)
+
+        assert actions.flush_request is True
+        assert actions.valve_actions["bathroom"] == ZoneAction.TURN_ON
 
 
 class TestAnyZoneInFailSafe:

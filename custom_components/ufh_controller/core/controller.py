@@ -563,7 +563,7 @@ class HeatingController:
         remaining_durations = {
             zone_id: rt.state.remaining_duration
             for zone_id, rt in self._zones.items()
-            if rt.state.flow
+            if rt.state.flow and rt.state.zone_status != ZoneStatus.FAIL_SAFE
         }
         heat_request = (
             not self._state.dhw_block
