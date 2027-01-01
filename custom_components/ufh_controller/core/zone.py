@@ -91,6 +91,7 @@ class ZoneState:
     current: float | None = None  # EMA-smoothed temperature (full precision)
     display_temp: float | None = None  # Quantized temperature with hysteresis
     setpoint: float = DEFAULT_SETPOINT["default"]
+    temp_unavailable: bool = False
 
     # Valve state
     valve_state: ValveState = ValveState.UNKNOWN
@@ -197,13 +198,7 @@ class ZoneRuntime:
             self.state.display_temp,
         )
 
-    def update_pid(
-        self,
-        dt: float,
-        controller_mode: OperationMode,
-        *,
-        temp_unavailable: bool = False,
-    ) -> None:
+    def update_pid(self, dt: float, controller_mode: OperationMode) -> None:
         """
         Update the PID controller for this zone.
 
@@ -216,14 +211,13 @@ class ZoneRuntime:
         Args:
             dt: Time delta since last update in seconds.
             controller_mode: Current controller operation mode.
-            temp_unavailable: Whether temperature reading is unavailable.
 
         """
         if self.state.current is None:
             # No temperature reading - maintain last duty cycle
             return
 
-        if self._should_pause_pid(controller_mode, temp_unavailable=temp_unavailable):
+        if self._should_pause_pid(controller_mode):
             return
 
         self.pid.update(
@@ -232,21 +226,18 @@ class ZoneRuntime:
             dt=dt,
         )
 
-    def _should_pause_pid(
-        self, controller_mode: OperationMode, *, temp_unavailable: bool
-    ) -> bool:
+    def _should_pause_pid(self, controller_mode: OperationMode) -> bool:
         """
         Check if PID integration should be paused.
 
         Args:
             controller_mode: Current controller operation mode.
-            temp_unavailable: Whether temperature reading is unavailable.
 
         Returns:
             True if PID should be paused.
 
         """
-        if temp_unavailable:
+        if self.state.temp_unavailable:
             return True
 
         # Only heat mode uses PID-based control

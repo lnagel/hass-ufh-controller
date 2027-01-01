@@ -505,9 +505,9 @@ class TestPIDIntegrationPause:
         assert initial_state is not None
 
         # Sensor unavailable - current still holds the last reading
-        runtime.update_pid(60.0, controller.mode, temp_unavailable=True)
+        runtime.state.temp_unavailable = True
+        setup_zone_pid(controller, "living_room", 20.0, 60.0)
 
-        assert runtime.state.current == 20.0
         assert runtime.pid.state == initial_state
 
 
