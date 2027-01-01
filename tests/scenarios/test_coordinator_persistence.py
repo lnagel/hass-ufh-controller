@@ -989,16 +989,16 @@ async def test_no_valve_actions_during_initializing(
     # Verify controller is in INITIALIZING state
     assert coordinator.status == ControllerStatus.INITIALIZING
 
-    # Mock the _execute_valve_actions_with_isolation method to track calls
+    # Mock the _call_switch_service method to track calls
     with patch.object(
         coordinator,
-        "_execute_valve_actions_with_isolation",
+        "_call_switch_service",
         new_callable=AsyncMock,
-    ) as mock_execute:
+    ) as mock_call:
         await coordinator.async_refresh()
 
-        # No valve actions should have been executed during INITIALIZING
-        mock_execute.assert_not_called()
+        # No switch should have been commanded during INITIALIZING
+        mock_call.assert_not_called()
 
     # Controller should still be initializing (no temp sensor)
     assert coordinator.status == ControllerStatus.INITIALIZING
@@ -1099,10 +1099,10 @@ async def test_valve_actions_execute_after_initialization(
     # After setup with temp sensor, controller should be NORMAL
     assert coordinator.status == ControllerStatus.NORMAL
 
-    # Mock the _execute_valve_actions_with_isolation method to track calls
+    # Mock the _execute_valve_actions method to track calls
     with patch.object(
         coordinator,
-        "_execute_valve_actions_with_isolation",
+        "_execute_valve_actions",
         new_callable=AsyncMock,
     ) as mock_execute:
         await coordinator.async_refresh()

@@ -221,32 +221,137 @@ class TestCoordinatorUpdateZoneFailure:
         assert runtime.state.valve_position == expected_fallback
 
 
-class TestExecuteFailSafeActions:
-    """Test fail-safe action execution."""
+class TestFailSafeActions:
+    """Test the actions executed in fail-safe."""
 
-    async def test_execute_fail_safe_closes_valves(
+    async def test_fail_safe_closes_valves_and_clears_requests(
         self,
         hass: HomeAssistant,
         mock_config_entry: MockConfigEntry,
     ) -> None:
-        """Test that fail-safe mode closes all valves."""
+        """Test that fail-safe closes all valves and publishes requests as off."""
         mock_config_entry.add_to_hass(hass)
-        hass.states.async_set("sensor.zone1_temp", "20.5")
+        hass.states.async_set("sensor.zone1_temp", "unavailable")
         hass.states.async_set("switch.zone1_valve", "on")
 
         # Mock switch service
-        hass.services.async_register("switch", "turn_off", AsyncMock())
+        turn_off = AsyncMock()
+        hass.services.async_register("switch", "turn_off", turn_off)
         hass.services.async_register("switch", "turn_on", AsyncMock())
 
         coordinator = UFHControllerDataUpdateCoordinator(hass, mock_config_entry)
 
-        # Execute fail-safe
-        await coordinator._execute_fail_safe_actions()
-
-        # Check valve state is set to off in zone runtime
+        # The only zone has been failing for longer than the fail-safe timeout
         runtime = coordinator.controller.get_zone_runtime("zone1")
         assert runtime is not None
+        runtime.state.last_successful_update = datetime.now(UTC) - timedelta(
+            seconds=FAIL_SAFE_TIMEOUT + 60
+        )
+
+        # Requests left on by the last evaluation before fail-safe
+        coordinator.controller.state.pump_request = True
+        coordinator.controller.state.heat_request = True
+        coordinator.controller.state.flush_request = True
+
+        mock_recorder = MagicMock()
+        mock_recorder.async_add_executor_job = AsyncMock(return_value={})
+
+        with patch(
+            "homeassistant.components.recorder.get_instance",
+            return_value=mock_recorder,
+        ):
+            await coordinator.async_refresh()
+
+        assert coordinator.status == ControllerStatus.FAIL_SAFE
+        turn_off.assert_awaited_once()
+        assert turn_off.call_args.args[0].data["entity_id"] == "switch.zone1_valve"
         assert runtime.state.valve_state == ValveState.OFF
+        assert coordinator.data["controller"]["pump_request"] is False
+        assert coordinator.data["controller"]["heat_request"] is False
+        assert coordinator.data["controller"]["flush_request"] is False
+
+
+class TestFailSafeCommandResend:
+    """
+    Test which commands fail-safe sends once every output is already off.
+
+    Relays with a dead-man timeout only need a refresh once per observation
+    period, so a relay already in its target state gets no command in between.
+    """
+
+    @staticmethod
+    async def _setup_fail_safe_with_outputs_off(
+        hass: HomeAssistant, entry: MockConfigEntry
+    ) -> tuple[UFHControllerDataUpdateCoordinator, list[str]]:
+        """Set up a fail-safe controller whose outputs already report off."""
+        entry.add_to_hass(hass)
+        hass.states.async_set("sensor.zone1_temp", "20.5")
+        hass.states.async_set("switch.zone1_valve", "off")
+        hass.states.async_set("switch.pump_request", "off")
+        hass.states.async_set("switch.heat_request", "off")
+        hass.states.async_set("select.summer_mode", "auto")
+        hass.states.async_set("binary_sensor.dhw_active", "off")
+
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        service_calls: list[str] = []
+
+        async def track_call(call: ServiceCall) -> None:
+            service_calls.append(f"{call.domain}.{call.service}")
+
+        hass.services.async_register("switch", "turn_on", track_call)
+        hass.services.async_register("switch", "turn_off", track_call)
+        hass.services.async_register("select", "select_option", track_call)
+
+        coordinator = entry.runtime_data.coordinator
+
+        # The only zone has been failing for longer than the fail-safe timeout
+        hass.states.async_set("sensor.zone1_temp", "unavailable")
+        zone1 = coordinator.controller.get_zone_runtime("zone1")
+        zone1.state.last_successful_update = datetime.now(UTC) - timedelta(
+            seconds=FAIL_SAFE_TIMEOUT + 60
+        )
+
+        return coordinator, service_calls
+
+    async def test_no_commands_within_observation_period(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_all_entities: MockConfigEntry,
+    ) -> None:
+        """Test outputs already off get no command during the period."""
+        coordinator, service_calls = await self._setup_fail_safe_with_outputs_off(
+            hass, mock_config_entry_all_entities
+        )
+
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+
+        assert coordinator.status == ControllerStatus.FAIL_SAFE
+        assert service_calls == []
+
+    async def test_all_outputs_resent_at_period_boundary(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_all_entities: MockConfigEntry,
+    ) -> None:
+        """Test every output is resent once when a new period starts."""
+        coordinator, service_calls = await self._setup_fail_safe_with_outputs_off(
+            hass, mock_config_entry_all_entities
+        )
+        coordinator.controller.state.last_force_update = None
+
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+
+        assert coordinator.status == ControllerStatus.FAIL_SAFE
+        assert service_calls == [
+            "switch.turn_off",
+            "switch.turn_off",
+            "switch.turn_off",
+            "select.select_option",
+        ]
 
 
 class TestCriticalFailureDuringUpdate:

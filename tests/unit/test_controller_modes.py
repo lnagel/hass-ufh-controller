@@ -7,10 +7,13 @@ import pytest
 from custom_components.ufh_controller.const import (
     DEFAULT_PID,
     DEFAULT_SETPOINT,
+    ControllerStatus,
     OperationMode,
     ValveState,
+    ZoneStatus,
 )
 from custom_components.ufh_controller.core.controller import (
+    ControllerActions,
     ControllerConfig,
     HeatingController,
     ZoneConfig,
@@ -52,7 +55,9 @@ class TestEvaluateZonesHeatMode:
 
     def test_zone_with_quota_turns_on(self, basic_config: ControllerConfig) -> None:
         """Test zone with remaining quota turns on."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
 
         # Set up zone with duty cycle and unused quota
         setup_zone_pid(controller, "living_room", 20.0, 60.0)
@@ -74,7 +79,9 @@ class TestEvaluateZonesHeatMode:
 
     def test_disabled_zone_turns_off(self, basic_config: ControllerConfig) -> None:
         """Test disabled zone with unknown valve state emits TURN_OFF."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
         controller.set_zone_enabled("living_room", enabled=False)
 
         actions = controller.evaluate(now=datetime.now(UTC)).valve_actions
@@ -86,7 +93,9 @@ class TestEvaluateZonesHeatMode:
         self, basic_config: ControllerConfig
     ) -> None:
         """Test disabled zone with confirmed OFF valve stays off."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
         controller.set_zone_enabled("living_room", enabled=False)
         zone_state = controller.get_zone_state("living_room")
         assert zone_state is not None
@@ -102,7 +111,9 @@ class TestEvaluateZonesAllOnMode:
 
     def test_all_valves_turn_on(self, basic_config: ControllerConfig) -> None:
         """Test all valves turn on in all_on mode."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
         controller.mode = OperationMode.ALL_ON
 
         actions = controller.evaluate(now=datetime.now(UTC)).valve_actions
@@ -112,7 +123,9 @@ class TestEvaluateZonesAllOnMode:
 
     def test_valve_stays_on(self, basic_config: ControllerConfig) -> None:
         """Test valve that's already on stays on."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
         controller.mode = OperationMode.ALL_ON
 
         # Simulate valve already being on (as if previously executed)
@@ -131,7 +144,9 @@ class TestEvaluateZonesAllOffMode:
 
     def test_all_valves_stay_off(self, basic_config: ControllerConfig) -> None:
         """Test all valves stay off in all_off mode."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
         controller.mode = OperationMode.ALL_OFF
 
         actions = controller.evaluate(now=datetime.now(UTC)).valve_actions
@@ -145,7 +160,9 @@ class TestEvaluateZonesFlushMode:
 
     def test_all_valves_turn_on(self, basic_config: ControllerConfig) -> None:
         """Test all valves turn on in flush mode."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
         controller.mode = OperationMode.FLUSH
 
         actions = controller.evaluate(now=datetime.now(UTC)).valve_actions
@@ -159,7 +176,9 @@ class TestEvaluateZonesOffMode:
 
     def test_no_actions_returned(self, basic_config: ControllerConfig) -> None:
         """Test off mode returns no actions - no state detection, no changes."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
 
         # Simulate valve already being on (as if previously executed in all_on mode)
         zone_state = controller.get_zone_state("living_room")
@@ -174,12 +193,148 @@ class TestEvaluateZonesOffMode:
         assert actions == {}
 
 
+class TestEvaluateInitializing:
+    """Test evaluate while the controller is initializing."""
+
+    def test_no_actions_returned(self, basic_config: ControllerConfig) -> None:
+        """Test initializing returns no actions, even with a zone demanding heat."""
+        controller = HeatingController(basic_config, started_at=NOW)
+        setup_zone_pid(controller, "living_room", 20.0, 60.0)
+        setup_zone_historical(
+            controller,
+            "living_room",
+            valve_position=1.0,
+            window=False,
+        )
+        controller.get_zone_runtime("living_room").update_requested_duration(7200)
+
+        actions = controller.evaluate(now=datetime.now(UTC))
+
+        assert actions == ControllerActions()
+
+
+class TestEvaluateFailSafe:
+    """Test evaluate while the controller is in fail-safe."""
+
+    @pytest.mark.parametrize(
+        "mode",
+        [
+            OperationMode.HEAT,
+            OperationMode.FLUSH,
+            OperationMode.CYCLE,
+            OperationMode.ALL_ON,
+            OperationMode.ALL_OFF,
+        ],
+    )
+    def test_closes_valves_and_clears_requests(
+        self, basic_config: ControllerConfig, mode: OperationMode
+    ) -> None:
+        """Test fail-safe closes open valves and turns off every request."""
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
+
+        # Set up a zone that is open, flowing and heating
+        setup_zone_pid(controller, "living_room", 20.0, 60.0)
+        setup_zone_historical(
+            controller,
+            "living_room",
+            valve_position=1.0,
+            window=False,
+        )
+        runtime = controller.get_zone_runtime("living_room")
+        runtime.update_requested_duration(7200)
+        runtime.state.valve_state = ValveState.ON
+        controller.get_zone_state("bedroom").valve_state = ValveState.OFF
+        assert controller.evaluate(now=datetime.now(UTC)).heat_request is True
+
+        controller.mode = mode
+        controller.state.status = ControllerStatus.FAIL_SAFE
+
+        actions = controller.evaluate(now=datetime.now(UTC))
+
+        assert actions.valve_actions == {
+            "living_room": ZoneAction.TURN_OFF,
+            "bedroom": ZoneAction.STAY_OFF,
+        }
+        assert actions.pump_request is False
+        assert actions.heat_request is False
+        assert actions.flush_request is False
+
+    def test_off_mode_returns_no_actions(self, basic_config: ControllerConfig) -> None:
+        """Test off mode takes no actions even in fail-safe."""
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.FAIL_SAFE
+        )
+        controller.mode = OperationMode.OFF
+
+        actions = controller.evaluate(now=datetime.now(UTC))
+
+        assert actions.valve_actions == {}
+        assert actions.pump_request is None
+        assert actions.heat_request is None
+
+
+class TestEvaluateZoneFailSafe:
+    """Test evaluate with a single zone in fail-safe."""
+
+    @pytest.mark.parametrize(
+        ("valve_state", "expected"),
+        [
+            (ValveState.ON, ZoneAction.TURN_OFF),
+            (ValveState.UNKNOWN, ZoneAction.TURN_OFF),
+            (ValveState.UNAVAILABLE, ZoneAction.TURN_OFF),
+            (ValveState.OFF, ZoneAction.STAY_OFF),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "mode",
+        [OperationMode.FLUSH, OperationMode.CYCLE, OperationMode.ALL_ON],
+    )
+    def test_failed_zone_valve_forced_closed(
+        self,
+        basic_config: ControllerConfig,
+        mode: OperationMode,
+        valve_state: ValveState,
+        expected: ZoneAction,
+    ) -> None:
+        """Test a failed zone's valve is closed in modes that would open it."""
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.DEGRADED
+        )
+        controller.mode = mode
+        zone_state = controller.get_zone_state("living_room")
+        zone_state.zone_status = ZoneStatus.FAIL_SAFE
+        zone_state.valve_state = valve_state
+
+        # Hour 1 of the cycle rotation opens living_room
+        actions = controller.evaluate(now=NOW.replace(hour=1)).valve_actions
+
+        assert actions["living_room"] == expected
+
+    def test_off_mode_leaves_failed_zone_alone(
+        self, basic_config: ControllerConfig
+    ) -> None:
+        """Test off mode takes no action for a failed zone."""
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.DEGRADED
+        )
+        controller.mode = OperationMode.OFF
+        zone_state = controller.get_zone_state("living_room")
+        zone_state.zone_status = ZoneStatus.FAIL_SAFE
+        zone_state.valve_state = ValveState.ON
+
+        assert controller.evaluate(now=NOW).valve_actions == {}
+
+
 class TestEvaluateZonesCycleMode:
     """Test evaluate_zones in cycle mode."""
 
     def test_cycle_mode_hour_0_all_off(self, basic_config: ControllerConfig) -> None:
         """Test all zones off during rest hour (hour 0)."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
         controller.mode = OperationMode.CYCLE
 
         # Pass time directly - no mocking needed with new architecture
@@ -191,7 +346,9 @@ class TestEvaluateZonesCycleMode:
 
     def test_cycle_mode_first_zone_active(self, basic_config: ControllerConfig) -> None:
         """Test first zone active during hour 1."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
         controller.mode = OperationMode.CYCLE
 
         # Pass time directly - no mocking needed with new architecture
@@ -206,7 +363,9 @@ class TestEvaluateZonesCycleMode:
         self, basic_config: ControllerConfig
     ) -> None:
         """Test second zone active during hour 2."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
         controller.mode = OperationMode.CYCLE
 
         # Pass time directly - no mocking needed with new architecture

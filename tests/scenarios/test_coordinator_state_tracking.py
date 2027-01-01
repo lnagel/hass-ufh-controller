@@ -5,6 +5,7 @@ Verifies that the coordinator properly tracks expected states for entities it
 controls and triggers refreshes when external changes occur.
 """
 
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -12,7 +13,11 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant, ServiceCall
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ufh_controller.const import OperationMode, SummerMode
+from custom_components.ufh_controller.const import (
+    FAIL_SAFE_TIMEOUT,
+    OperationMode,
+    SummerMode,
+)
 from custom_components.ufh_controller.coordinator import (
     UFHControllerDataUpdateCoordinator,
 )
@@ -136,7 +141,7 @@ async def test_fail_safe_sets_expected_state_for_summer_mode(
     as external.
     """
     mock_config_entry_all_entities.add_to_hass(hass)
-    hass.states.async_set("sensor.zone1_temp", "20.5")
+    hass.states.async_set("sensor.zone1_temp", "unavailable")
     hass.states.async_set("switch.zone1_valve", "on")
     hass.states.async_set("select.summer_mode", "winter")
 
@@ -148,7 +153,21 @@ async def test_fail_safe_sets_expected_state_for_summer_mode(
     coordinator = UFHControllerDataUpdateCoordinator(
         hass, mock_config_entry_all_entities
     )
-    await coordinator._execute_fail_safe_actions()
+
+    # The only zone has been failing for longer than the fail-safe timeout
+    zone1 = coordinator.controller.get_zone_runtime("zone1")
+    zone1.state.last_successful_update = datetime.now(UTC) - timedelta(
+        seconds=FAIL_SAFE_TIMEOUT + 60
+    )
+
+    mock_recorder = MagicMock()
+    mock_recorder.async_add_executor_job = AsyncMock(return_value={})
+
+    with patch(
+        "homeassistant.components.recorder.get_instance",
+        return_value=mock_recorder,
+    ):
+        await coordinator.async_refresh()
 
     assert (
         coordinator._entities_expected_states.get("select.summer_mode")

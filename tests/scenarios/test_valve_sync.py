@@ -163,7 +163,7 @@ async def test_stay_on_resyncs_when_valve_not_on(
     """
     Test STAY_ON re-sends turn_on when valve_state is not ON.
 
-    If _execute_valve_actions_with_isolation receives STAY_ON but internal
+    If _execute_valve_actions receives STAY_ON but internal
     valve_state is not ON (uncertain or OFF), the valve should be turned on.
     """
     freezer.move_to("2026-01-14 02:00:00+00:00")
@@ -194,14 +194,12 @@ async def test_stay_on_resyncs_when_valve_not_on(
 
     switch_calls.clear()
 
-    # Set valve_state and call _execute_valve_actions_with_isolation with STAY_ON
+    # Set valve_state and call _execute_valve_actions with STAY_ON
     runtime = coordinator._controller.get_zone_runtime("zone1")
     assert runtime is not None
     runtime.state.valve_state = initial_valve_state
 
-    await coordinator._execute_valve_actions_with_isolation(
-        {"zone1": ZoneAction.STAY_ON}
-    )
+    await coordinator._execute_valve_actions({"zone1": ZoneAction.STAY_ON})
 
     # Service call made to sync valve state
     assert ("turn_on", "switch.zone1_valve") in switch_calls
@@ -223,7 +221,7 @@ async def test_stay_off_resyncs_when_valve_not_off(
     """
     Test STAY_OFF re-sends turn_off when valve_state is not OFF.
 
-    If _execute_valve_actions_with_isolation receives STAY_OFF but internal
+    If _execute_valve_actions receives STAY_OFF but internal
     valve_state is not OFF (uncertain or ON), the valve should be turned off.
     """
     freezer.move_to("2026-01-14 02:00:00+00:00")
@@ -254,14 +252,12 @@ async def test_stay_off_resyncs_when_valve_not_off(
 
     switch_calls.clear()
 
-    # Set valve_state and call _execute_valve_actions_with_isolation with STAY_OFF
+    # Set valve_state and call _execute_valve_actions with STAY_OFF
     runtime = coordinator._controller.get_zone_runtime("zone1")
     assert runtime is not None
     runtime.state.valve_state = initial_valve_state
 
-    await coordinator._execute_valve_actions_with_isolation(
-        {"zone1": ZoneAction.STAY_OFF}
-    )
+    await coordinator._execute_valve_actions({"zone1": ZoneAction.STAY_OFF})
 
     # Service call made to sync valve state
     assert ("turn_off", "switch.zone1_valve") in switch_calls

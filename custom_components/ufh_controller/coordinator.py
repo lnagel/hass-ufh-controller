@@ -562,25 +562,6 @@ class UFHControllerDataUpdateCoordinator(
         """Return the current controller operational status."""
         return self._controller.status
 
-    async def _execute_fail_safe_actions(self) -> None:
-        """Execute fail-safe mode actions - close all valves and disable heating."""
-        # Close all valves
-        for zone_id in self._controller.zone_ids:
-            runtime = self._controller.get_zone_runtime(zone_id)
-            await self._call_switch_service(runtime.config.valve_switch, turn_on=False)
-            # Update zone state to reflect valve is off
-            runtime.state.valve_state = ValveState.OFF
-
-        # Turn off heat request first, then pump (heat depends on pump)
-        await self._execute_heat_request(heat_request=False)
-        await self._execute_pump_request(pump_request=False)
-
-        summer_mode = self._controller.get_summer_mode_value(
-            heat_request=False, fail_safe=True
-        )
-        if summer_mode is not None:
-            await self._set_summer_mode(summer_mode)
-
     async def _async_update_data(self) -> dict[str, Any]:
         """Update data via controller logic."""
         # Load stored state on first run (fallback restoration)
@@ -641,18 +622,6 @@ class UFHControllerDataUpdateCoordinator(
                 seconds=self._controller.config.timing.controller_loop_interval
             )
 
-        # Controller fail-safe, from all zones failing or a controller-level fault
-        if (
-            self._controller.status == ControllerStatus.FAIL_SAFE
-            and self._controller.mode != OperationMode.OFF
-        ):
-            await self._execute_fail_safe_actions()
-            return self._build_state_dict()
-
-        # Skip zone evaluation while initializing
-        if self._controller.status == ControllerStatus.INITIALIZING:
-            return self._build_state_dict()
-
         # Evaluate all zones and get all actions
         actions = self._controller.evaluate(now=now)
 
@@ -663,8 +632,7 @@ class UFHControllerDataUpdateCoordinator(
         self._controller.state.pump_request = actions.pump_request
         self._controller.state.heat_request = actions.heat_request
 
-        # Execute valve actions with zone-level isolation
-        await self._execute_valve_actions_with_isolation(
+        await self._execute_valve_actions(
             actions.valve_actions, force_update=force_update
         )
 
@@ -680,12 +648,8 @@ class UFHControllerDataUpdateCoordinator(
                 heat_request=actions.heat_request, force_update=force_update
             )
 
-            summer_mode = self._controller.get_summer_mode_value(
-                heat_request=actions.heat_request,
-                fail_safe=self._controller.any_zone_in_fail_safe,
-            )
-            if summer_mode is not None:
-                await self._set_summer_mode(summer_mode, force_update=force_update)
+        if actions.summer_mode is not None:
+            await self._set_summer_mode(actions.summer_mode, force_update=force_update)
 
         return self._build_state_dict()
 
@@ -751,13 +715,6 @@ class UFHControllerDataUpdateCoordinator(
                 curve_config.outdoor_temp_warm,
                 curve_config.outdoor_temp_cold,
             )
-
-        if (
-            outdoor_temp is None
-            and self._controller.status == ControllerStatus.INITIALIZING
-        ):
-            # don't overwrite yet
-            return
 
         self._controller.set_outdoor_temp(outdoor_temp)
 
@@ -957,36 +914,14 @@ class UFHControllerDataUpdateCoordinator(
     async def _execute_valve_actions(
         self,
         actions: dict[str, ZoneAction],
-    ) -> None:
-        """Execute valve actions by calling switch services."""
-        for zone_id, action in actions.items():
-            runtime = self._controller.get_zone_runtime(zone_id)
-            valve_entity = runtime.config.valve_switch
-
-            if action == ZoneAction.TURN_ON:
-                await self._call_switch_service(valve_entity, turn_on=True)
-            elif action == ZoneAction.TURN_OFF:
-                await self._call_switch_service(valve_entity, turn_on=False)
-            # STAY_ON and STAY_OFF don't require action
-
-    async def _execute_valve_actions_with_isolation(
-        self,
-        actions: dict[str, ZoneAction],
         *,
         force_update: bool = False,
     ) -> None:
-        """Execute valve actions respecting zone-level fail-safe."""
+        """Execute valve actions returned by the controller."""
         for zone_id, action in actions.items():
             runtime = self._controller.get_zone_runtime(zone_id)
             valve_entity = runtime.config.valve_switch
 
-            # Zone in fail-safe: force valve closed, ignore normal action
-            if runtime.state.zone_status == ZoneStatus.FAIL_SAFE:
-                await self._call_switch_service(valve_entity, turn_on=False)
-                runtime.state.valve_state = ValveState.OFF
-                continue
-
-            # Normal action execution
             if action == ZoneAction.TURN_ON:
                 await self._call_switch_service(valve_entity, turn_on=True)
                 runtime.state.valve_state = ValveState.ON

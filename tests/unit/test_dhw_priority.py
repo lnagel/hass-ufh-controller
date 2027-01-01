@@ -311,7 +311,9 @@ class TestDHWBlockModeInteraction:
     def test_automatic_modes_close_all_valves(self, mode: OperationMode) -> None:
         """Heat, flush and cycle all yield closed valves and no requests."""
         controller = HeatingController(
-            make_config(DHWPriority.ABSOLUTE), started_at=NOW
+            make_config(DHWPriority.ABSOLUTE),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
         )
         controller.mode = mode
 
@@ -337,7 +339,9 @@ class TestDHWBlockModeInteraction:
     def test_flush_mode_resumes_after_block_clears(self) -> None:
         """The mode is suspended, not cancelled."""
         controller = HeatingController(
-            make_config(DHWPriority.ABSOLUTE), started_at=NOW
+            make_config(DHWPriority.ABSOLUTE),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
         )
         controller.mode = OperationMode.FLUSH
         controller.update_dhw_state(dhw_active=True, now=NOW)
@@ -358,12 +362,15 @@ class TestDHWBlockModeInteraction:
     def test_all_on_is_not_overridden(self) -> None:
         """Explicit manual override states user intent and is respected."""
         controller = HeatingController(
-            make_config(DHWPriority.ABSOLUTE), started_at=NOW
+            make_config(DHWPriority.ABSOLUTE),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
         )
         controller.mode = OperationMode.ALL_ON
         controller.update_dhw_state(dhw_active=True, now=NOW)
 
         actions = controller.evaluate(now=NOW)
+        assert len(actions.valve_actions) == 2
         assert all(
             action in {ZoneAction.TURN_ON, ZoneAction.STAY_ON}
             for action in actions.valve_actions.values()
@@ -372,7 +379,9 @@ class TestDHWBlockModeInteraction:
     def test_block_and_flush_request_are_mutually_exclusive(self) -> None:
         """The invariant that makes evaluate_zone ordering non-load-bearing."""
         controller = HeatingController(
-            make_config(DHWPriority.ABSOLUTE), started_at=NOW
+            make_config(DHWPriority.ABSOLUTE),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
         )
         controller.state.flush_enabled = True
         controller.update_dhw_state(dhw_active=True, now=NOW)
@@ -398,7 +407,11 @@ class TestDHWPriorityBackwardCompatibility:
 
     def test_partial_keeps_running_zone_on(self) -> None:
         """A zone already ON continues through DHW under partial priority."""
-        controller = HeatingController(make_config(DHWPriority.PARTIAL), started_at=NOW)
+        controller = HeatingController(
+            make_config(DHWPriority.PARTIAL),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
+        )
         controller.update_dhw_state(dhw_active=True, now=NOW)
 
         setup_zone_pid(controller, "living_room", 20.0, 60.0)
@@ -414,7 +427,11 @@ class TestDHWPriorityBackwardCompatibility:
 
     def test_partial_blocks_new_start(self) -> None:
         """A zone that is OFF cannot start under partial priority."""
-        controller = HeatingController(make_config(DHWPriority.PARTIAL), started_at=NOW)
+        controller = HeatingController(
+            make_config(DHWPriority.PARTIAL),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
+        )
         controller.update_dhw_state(dhw_active=True, now=NOW)
 
         setup_zone_pid(controller, "living_room", 20.0, 60.0)
@@ -431,7 +448,9 @@ class TestDHWPriorityBackwardCompatibility:
     def test_parallel_allows_new_start_during_dhw(self) -> None:
         """Parallel priority ignores DHW entirely."""
         controller = HeatingController(
-            make_config(DHWPriority.PARALLEL), started_at=NOW
+            make_config(DHWPriority.PARALLEL),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
         )
         controller.update_dhw_state(dhw_active=True, now=NOW)
 

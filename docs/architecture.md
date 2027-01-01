@@ -10,7 +10,7 @@ This document describes the layered architecture of the UFH Controller and the r
 
 **Controller** (Pure decision engine)
 - Holds global config/state (status, mode, timing, DHW, flush)
-- `evaluate()` returns all actions (valves, heat_request, flush_request) with no side effects
+- `evaluate()` returns all actions (valves, pump_request, heat_request, flush_request, summer_mode) with no side effects
 
 **Zone** (Single-zone control)
 - Owns config, PID controller, and mutable state
@@ -23,14 +23,21 @@ Each coordinator update cycle follows this flow:
 ```
 Coordinator._async_update_data()
     │
-    ├─► Update observation period (observation_start, period_elapsed)
+    ├─► controller.handle_observation_period_transition(now) → force_update
+    │       ├─► Update observation_start and period_elapsed
+    │       └─► On a new period: reset used_duration, return force_update=True
     │
-    ├─► Update DHW state from HA entity
+    ├─► Refresh pending entities (not yet reported by HA)
+    │
+    ├─► controller.update_dhw_state(dhw_active, now, sensor_available)
+    │
+    ├─► controller.set_outdoor_temp(outdoor_temp) → supply_target_temp
     │
     ├─► For each zone:
     │       ├─► Read raw temperature from HA
     │       ├─► zone.update_temperature(raw_temp, dt)
     │       ├─► zone.update_pid(dt, mode)
+    │       ├─► zone.update_requested_duration(observation_period)
     │       ├─► Query Recorder for valve position and window state
     │       ├─► zone.update_historical(valve_position, window)
     │       ├─► zone.update_supply_coefficient(supply_temp, supply_target_temp)
@@ -39,21 +46,32 @@ Coordinator._async_update_data()
     │       ├─► Sync valve state from HA entity
     │       └─► zone.update_failure_state(now, temp_unavail, valve_unavail)
     │
-    ├─► controller.evaluate(now) → ControllerActions
-    │       ├─► Evaluate regular zones first
-    │       ├─► Compute flush_request
-    │       ├─► Evaluate flush zones
-    │       ├─► Aggregate heat_request from flowing zones
-    │       └─► Return actions (valves, heat_request, flush_request)
+    ├─► controller.update_status(now, has_pending_entities)
     │
-    ├─► Execute returned actions:
-    │       ├─► Store heat_request in controller state
+    ├─► controller.evaluate(now) → ControllerActions
+    │       ├─► Return no actions while initializing
+    │       ├─► Close all valves and clear requests in fail-safe (except off mode)
+    │       ├─► Otherwise evaluate the operation mode; in heat mode:
+    │       │       ├─► Evaluate regular zones first
+    │       │       ├─► Compute flush_request
+    │       │       ├─► Evaluate flush zones
+    │       │       └─► Aggregate pump_request and heat_request from flowing zones
+    │       ├─► Close valves of zones in fail-safe
+    │       ├─► Clear heat_request without pump_request
+    │       ├─► Derive summer_mode from mode, heat_request and fail-safe state
+    │       └─► Return actions (valves, pump_request, heat_request, flush_request, summer_mode)
+    │
+    ├─► Execute returned actions (all resent when force_update):
+    │       ├─► Store pump_request, heat_request and flush_request in controller state
     │       ├─► Valve actions via switch services
+    │       ├─► Pump request via switch service (if present)
     │       ├─► Heat request via switch service (if present)
     │       └─► Summer mode via select service (if present)
     │
-    └─► Save state to storage
+    └─► Return state for entities
 ```
+
+After each refresh, the coordinator saves state to storage in a background task.
 
 ## Design Principles
 

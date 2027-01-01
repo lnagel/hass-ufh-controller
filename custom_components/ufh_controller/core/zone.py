@@ -514,8 +514,8 @@ def evaluate_zone(  # noqa: PLR0911
     valve_on = zone.valve_state == ValveState.ON
     valve_off = zone.valve_state == ValveState.OFF
 
-    # Zone disabled - always off
-    if not zone.enabled:
+    # Zone disabled or in fail-safe - always off
+    if not zone.enabled or zone.zone_status == ZoneStatus.FAIL_SAFE:
         return ZoneAction.STAY_OFF if valve_off else ZoneAction.TURN_OFF
 
     # Absolute DHW priority - all circuit types closed, overrides every other path
@@ -543,7 +543,7 @@ def evaluate_zone(  # noqa: PLR0911
         # Zone still needs heating this period
 
         if valve_on:
-            # Already on - stay on (re-send to prevent relay timeout)
+            # Already on - stay on
             return ZoneAction.STAY_ON
 
         remaining_quota = zone.requested_duration - zone.used_duration

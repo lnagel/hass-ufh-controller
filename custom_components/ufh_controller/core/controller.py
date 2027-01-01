@@ -94,6 +94,7 @@ class ControllerActions:
     pump_request: bool | None = None
     heat_request: bool | None = None
     flush_request: bool = False
+    summer_mode: SummerMode | None = None
 
 
 def is_dhw_sensor_faulted(
@@ -186,6 +187,7 @@ class HeatingController:
         config: ControllerConfig,
         *,
         started_at: datetime,
+        status: ControllerStatus = ControllerStatus.INITIALIZING,
     ) -> None:
         """
         Initialize the heating controller.
@@ -193,11 +195,13 @@ class HeatingController:
         Args:
             config: Controller configuration.
             started_at: Current time for initialization timestamp.
+            status: Initial controller status.
 
         """
         self.config = config
         self._state = ControllerState(
             started_at=started_at,
+            status=status,
             mode=OperationMode.HEAT,
             dhw_priority=config.dhw_priority,
         )
@@ -371,6 +375,9 @@ class HeatingController:
             outdoor_temp: Current outdoor temperature, or None if unavailable.
 
         """
+        if outdoor_temp is None and self._state.status == ControllerStatus.INITIALIZING:
+            # Keep the supply target restored from storage until the sensor reports
+            return
         self._state.outdoor_temp = outdoor_temp
         self._state.supply_target_temp = calculate_supply_target(
             self.config.heating_curve, outdoor_temp
@@ -556,7 +563,7 @@ class HeatingController:
         remaining_durations = {
             zone_id: rt.state.remaining_duration
             for zone_id, rt in self._zones.items()
-            if rt.state.flow
+            if rt.state.flow and rt.state.zone_status != ZoneStatus.FAIL_SAFE
         }
         heat_request = (
             not self._state.dhw_block
@@ -574,12 +581,32 @@ class HeatingController:
             flush_request=flush_request,
         )
 
+    def _evaluate_fail_safe(self) -> ControllerActions:
+        """
+        Fail-safe - all valves closed, pump and heat request off.
+
+        Applies in every mode except off, which takes no actions at all.
+        """
+        return ControllerActions(
+            valve_actions={
+                zid: (
+                    ZoneAction.STAY_OFF
+                    if rt.state.valve_state == ValveState.OFF
+                    else ZoneAction.TURN_OFF
+                )
+                for zid, rt in self._zones.items()
+            },
+            pump_request=False,
+            heat_request=False,
+        )
+
     def evaluate(self, *, now: datetime) -> ControllerActions:
         """
         Evaluate all zones and compute all controller actions.
 
         This is the main entry point for the control loop. Dispatches to
         mode-specific evaluation functions that return complete ControllerActions.
+        No actions are taken while initializing, and fail-safe closes every valve.
 
         Args:
             now: Current time for flush timer and cycle mode calculation.
@@ -588,8 +615,16 @@ class HeatingController:
             ControllerActions with valve actions and optional state changes.
 
         """
+        if self._state.status == ControllerStatus.INITIALIZING:
+            return ControllerActions()
+
         mode = self._state.mode
-        if mode == OperationMode.HEAT:
+        if (
+            self._state.status == ControllerStatus.FAIL_SAFE
+            and mode != OperationMode.OFF
+        ):
+            actions = self._evaluate_fail_safe()
+        elif mode == OperationMode.HEAT:
             actions = self._evaluate_heat_mode(now)
         elif mode == OperationMode.FLUSH:
             actions = self._evaluate_flush_mode()
@@ -602,22 +637,36 @@ class HeatingController:
         else:
             actions = self._evaluate_off_mode()
 
+        # Zone fail-safe: valve forced closed, whatever the mode decided
+        for zid in actions.valve_actions:
+            state = self._zones[zid].state
+            if state.zone_status == ZoneStatus.FAIL_SAFE:
+                actions.valve_actions[zid] = (
+                    ZoneAction.STAY_OFF
+                    if state.valve_state == ValveState.OFF
+                    else ZoneAction.TURN_OFF
+                )
+
         # Safety net: heat request requires pump request
         if not actions.pump_request and actions.heat_request:
             actions.heat_request = False
 
+        if actions.heat_request is not None:
+            actions.summer_mode = self.get_summer_mode_value(
+                heat_request=actions.heat_request
+            )
+
         return actions
 
-    def get_summer_mode_value(
-        self, *, heat_request: bool, fail_safe: bool = False
-    ) -> SummerMode | None:
+    def get_summer_mode_value(self, *, heat_request: bool) -> SummerMode | None:
         """
         Determine the summer mode value for the boiler.
 
+        Zone control is lost when the controller or any zone is in fail-safe.
+        Only heat mode then delegates to the boiler.
+
         Args:
             heat_request: Current heat request state.
-            fail_safe: Whether zone control has been lost (any zone in
-                fail-safe). Only heat mode delegates to the boiler.
 
         Returns:
             SummerMode.AUTO to hand control to the boiler, SummerMode.WINTER
@@ -641,7 +690,10 @@ class HeatingController:
             return SummerMode.WINTER
 
         # Heat is the only automatic mode: delegate so fallback thermostats get supply
-        if fail_safe:
+        if (
+            self._state.status == ControllerStatus.FAIL_SAFE
+            or self.any_zone_in_fail_safe
+        ):
             return SummerMode.AUTO
 
         return SummerMode.WINTER if heat_request else SummerMode.SUMMER
