@@ -241,6 +241,7 @@ DEFAULT_HEAT_SUPPLY_COEFFICIENT_THRESHOLD = 10.0  # 10% min supply coefficient f
 # Flow monitoring defaults
 DEFAULT_SUPPLY_TARGET_TEMP = 40.0
 DEFAULT_SUPPLY_COEFFICIENT_CAP = 200.0  # Maximum supply coefficient percentage
+
 # Heating curve defaults (outdoor temp compensation)
 DEFAULT_OUTDOOR_TEMP_WARM = 15.0  # Outdoor temp at warm design point (°C)
 DEFAULT_OUTDOOR_TEMP_COLD = -10.0  # Outdoor temp at cold design point (°C)

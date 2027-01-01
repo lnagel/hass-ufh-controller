@@ -2,8 +2,8 @@
 Flow-rate-aware zone scheduling for Underfloor Heating Controller.
 
 This module provides post-processing of zone actions to constrain aggregate
-flow rate within configured bounds. It is called after per-zone evaluation
-and before flush logic.
+flow rate within configured bounds. It is called in heat mode after regular
+and flush zones are evaluated.
 """
 
 from __future__ import annotations
