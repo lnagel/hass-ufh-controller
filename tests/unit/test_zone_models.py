@@ -514,11 +514,17 @@ class TestZoneRuntimeUsedDuration:
         # 100 + 60 * 0.5 = 130
         assert zone_runtime.state.used_duration == 130.0
 
-    def test_reset_used_duration(self, zone_runtime: ZoneRuntime) -> None:
-        """Reset clears used_duration to zero."""
+    @pytest.mark.parametrize("from_start", [True, False])
+    def test_start_period(self, zone_runtime: ZoneRuntime, from_start: bool) -> None:
+        """Starting a period resets used_duration and marks a convergence point."""
         zone_runtime.state.used_duration = 5000.0
-        zone_runtime.reset_used_duration()
+        zone_runtime.state.requested_duration = 1800.0
+
+        zone_runtime.start_period(from_start=from_start)
+
         assert zone_runtime.state.used_duration == 0.0
+        assert zone_runtime.state.last_requested_duration == 1800.0
+        assert zone_runtime.state.period_fully_integrated is from_start
 
 
 class TestZoneRuntimeRequestedDuration:
@@ -587,12 +593,12 @@ class TestZoneRuntimeBackCalculation:
             )
         )
         # Convergence point recorded with 50% requested (3600s / 7200s)
-        zone_runtime.state.last_action_at = NOW
+        zone_runtime.state.period_fully_integrated = True
         zone_runtime.state.last_requested_duration = 3600.0
         # Zone only delivered 360s out of 7200s = 5% actual
         zone_runtime.state.used_duration = 360.0
 
-        zone_runtime.apply_period_end_back_calculation(7200, OperationMode.HEAT)
+        zone_runtime.apply_period_end_back_calculation(7200)
 
         # Kt = 0.001/50 = 0.00002
         # correction = 0.00002 * (5 - 50) * 7200 = -6.48
@@ -600,23 +606,10 @@ class TestZoneRuntimeBackCalculation:
         assert zone_runtime.pid.state is not None
         assert zone_runtime.pid.state.integral == pytest.approx(23.52)
 
-    @pytest.mark.parametrize(
-        ("field", "value", "mode"),
-        [
-            ("enabled", False, OperationMode.HEAT),  # zone disabled
-            ("window", True, OperationMode.HEAT),  # window open
-            ("temp_unavailable", True, OperationMode.HEAT),  # sensor unavailable
-            ("enabled", True, OperationMode.FLUSH),  # not heat mode
-        ],
-    )
-    def test_no_correction_while_pid_paused(
-        self,
-        zone_runtime: ZoneRuntime,
-        field: str,
-        value: bool,
-        mode: OperationMode,
+    def test_no_correction_when_period_not_fully_integrated(
+        self, zone_runtime: ZoneRuntime
     ) -> None:
-        """Skipped while PID integration is paused."""
+        """Skipped when the PID did not integrate throughout the period."""
         zone_runtime.pid.set_state(
             PIDState(
                 current=20.0,
@@ -627,15 +620,50 @@ class TestZoneRuntimeBackCalculation:
                 duty_cycle=50.0,
             )
         )
-        zone_runtime.state.last_action_at = NOW
         zone_runtime.state.last_requested_duration = 3600.0
         zone_runtime.state.used_duration = 360.0
-        setattr(zone_runtime.state, field, value)
 
-        zone_runtime.apply_period_end_back_calculation(7200, mode)
+        zone_runtime.apply_period_end_back_calculation(7200)
 
         assert zone_runtime.pid.state is not None
         assert zone_runtime.pid.state.integral == 30.0  # Unchanged
+
+    @pytest.mark.parametrize(
+        ("field", "value", "mode"),
+        [
+            ("enabled", False, OperationMode.HEAT),  # zone disabled
+            ("window", True, OperationMode.HEAT),  # window open
+            ("temp_unavailable", True, OperationMode.HEAT),  # sensor unavailable
+            ("current", None, OperationMode.HEAT),  # no temperature yet
+            ("enabled", True, OperationMode.FLUSH),  # not heat mode
+        ],
+    )
+    def test_paused_pid_disqualifies_period(
+        self,
+        zone_runtime: ZoneRuntime,
+        field: str,
+        value: object,
+        mode: OperationMode,
+    ) -> None:
+        """A single paused PID update disqualifies the period."""
+        zone_runtime.state.current = 20.0
+        zone_runtime.state.period_fully_integrated = True
+        setattr(zone_runtime.state, field, value)
+
+        zone_runtime.update_pid(60.0, mode)
+
+        assert zone_runtime.state.period_fully_integrated is False
+
+    def test_integrating_pid_keeps_period_qualified(
+        self, zone_runtime: ZoneRuntime
+    ) -> None:
+        """An integrating PID update leaves the period qualified."""
+        zone_runtime.state.current = 20.0
+        zone_runtime.state.period_fully_integrated = True
+
+        zone_runtime.update_pid(60.0, OperationMode.HEAT)
+
+        assert zone_runtime.state.period_fully_integrated is True
 
     def test_no_correction_when_fully_delivered(
         self, zone_runtime: ZoneRuntime
@@ -651,12 +679,12 @@ class TestZoneRuntimeBackCalculation:
                 duty_cycle=50.0,
             )
         )
-        zone_runtime.state.last_action_at = NOW
+        zone_runtime.state.period_fully_integrated = True
         zone_runtime.state.last_requested_duration = 3600.0
         # 50% of 7200 = 3600s delivered exactly
         zone_runtime.state.used_duration = 3600.0
 
-        zone_runtime.apply_period_end_back_calculation(7200, OperationMode.HEAT)
+        zone_runtime.apply_period_end_back_calculation(7200)
 
         assert zone_runtime.pid.state is not None
         assert zone_runtime.pid.state.integral == 30.0  # Unchanged
@@ -664,9 +692,11 @@ class TestZoneRuntimeBackCalculation:
     def test_no_correction_no_pid_state(self, zone_runtime: ZoneRuntime) -> None:
         """No crash when PID state is None."""
         assert zone_runtime.pid.state is None
+        zone_runtime.state.period_fully_integrated = True
+        zone_runtime.state.last_requested_duration = 3600.0
         zone_runtime.state.used_duration = 360.0
 
-        zone_runtime.apply_period_end_back_calculation(7200, OperationMode.HEAT)
+        zone_runtime.apply_period_end_back_calculation(7200)
 
         assert zone_runtime.pid.state is None
 
@@ -676,7 +706,7 @@ class TestZoneRuntimeBackCalculation:
         """
         Correction uses convergence-point snapshot, not drifted end-of-period value.
 
-        Scenario: PI outputs 15% at convergence point, valve opens for min_run_time
+        Scenario: PI outputs 15% at convergence point, valve runs for 900s
         (12.5% actual), then room warms and duty cycle drops to 6% by period end.
         Correction should compare actual (12.5%) vs commanded (15%), not vs 6%.
         """
@@ -691,12 +721,12 @@ class TestZoneRuntimeBackCalculation:
             )
         )
         # Convergence point: 15% requested = 1080s / 7200s
-        zone_runtime.state.last_action_at = NOW
+        zone_runtime.state.period_fully_integrated = True
         zone_runtime.state.last_requested_duration = 1080.0
-        # Valve ran for min_run_time: 900s / 7200s = 12.5% actual
+        # Valve ran for 900s / 7200s = 12.5% actual
         zone_runtime.state.used_duration = 900.0
 
-        zone_runtime.apply_period_end_back_calculation(7200, OperationMode.HEAT)
+        zone_runtime.apply_period_end_back_calculation(7200)
 
         # Kt = 0.001/50 = 0.00002
         # correction = 0.00002 * (12.5 - 15) * 7200 = 0.00002 * -2.5 * 7200 = -0.36
@@ -708,8 +738,8 @@ class TestZoneRuntimeBackCalculation:
 class TestZoneRuntimeMarkConvergencePoint:
     """Test mark_convergence_point method."""
 
-    def test_records_timestamp_and_requested_duration(self) -> None:
-        """Convergence point captures timestamp and requested_duration."""
+    def test_records_requested_duration(self) -> None:
+        """Convergence point captures requested_duration, later calls overwrite."""
         config = ZoneConfig(
             zone_id="test",
             name="Test Zone",
@@ -721,62 +751,9 @@ class TestZoneRuntimeMarkConvergencePoint:
         state.requested_duration = 3600.0
         runtime = ZoneRuntime(config=config, pid=pid, state=state)
 
-        runtime.mark_convergence_point(NOW)
-
-        assert runtime.state.last_action_at == NOW
+        runtime.mark_convergence_point()
         assert runtime.state.last_requested_duration == 3600.0
 
-    def test_updates_on_subsequent_calls(self) -> None:
-        """Later convergence point overwrites previous values."""
-        config = ZoneConfig(
-            zone_id="test",
-            name="Test Zone",
-            temp_sensor="sensor.test",
-            valve_switch="switch.test",
-        )
-        pid = PIDController(kp=50.0, ki=0.001, kd=0.0)
-        state = ZoneState(zone_id="test")
-        state.requested_duration = 3600.0
-        runtime = ZoneRuntime(config=config, pid=pid, state=state)
-
-        runtime.mark_convergence_point(NOW)
-
-        # Change requested_duration and mark again
-        later = datetime(2026, 2, 1, 12, 30, 0, tzinfo=UTC)
         state.requested_duration = 1800.0
-        runtime.mark_convergence_point(later)
-
-        assert runtime.state.last_action_at == later
+        runtime.mark_convergence_point()
         assert runtime.state.last_requested_duration == 1800.0
-
-    def test_no_correction_when_no_convergence_point(self) -> None:
-        """Back-calculation skipped when last_action_at is None."""
-        config = ZoneConfig(
-            zone_id="test",
-            name="Test Zone",
-            temp_sensor="sensor.test",
-            valve_switch="switch.test",
-            kp=50.0,
-            ki=0.001,
-            kd=0.0,
-        )
-        pid = PIDController(kp=50.0, ki=0.001, kd=0.0)
-        pid.set_state(
-            PIDState(
-                current=20.0,
-                error=0.5,
-                proportional=25.0,
-                integral=30.0,
-                derivative=0.0,
-                duty_cycle=50.0,
-            )
-        )
-        state = ZoneState(zone_id="test")
-        state.used_duration = 360.0
-        runtime = ZoneRuntime(config=config, pid=pid, state=state)
-
-        # No convergence point set (last_action_at is None)
-        runtime.apply_period_end_back_calculation(7200, OperationMode.HEAT)
-
-        assert runtime.pid.state is not None
-        assert runtime.pid.state.integral == 30.0  # Unchanged

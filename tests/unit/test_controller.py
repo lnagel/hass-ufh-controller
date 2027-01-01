@@ -1341,16 +1341,14 @@ class TestHandleObservationPeriodTransition:
             # used_duration reset after correction
             assert rt.state.used_duration == 0.0
             # Convergence point re-marked at new period start
-            assert rt.state.last_action_at == next_period
             assert rt.state.last_requested_duration == pytest.approx(3600.0)
+            assert rt.state.period_fully_integrated is True
 
-    def test_first_period_skips_back_calculation(
+    def test_partial_period_skips_back_calculation(
         self, basic_config: ControllerConfig
     ) -> None:
-        """No correction on initial period, but convergence point is marked."""
+        """A period entered mid-way, e.g. at startup, is not corrected at its end."""
         controller = HeatingController(basic_config, started_at=NOW)
-
-        # Set up PID state with used_duration before first transition
         for zone_id in controller.zone_ids:
             rt = controller.get_zone_runtime(zone_id)
             rt.pid.set_state(
@@ -1363,24 +1361,24 @@ class TestHandleObservationPeriodTransition:
                     duty_cycle=50.0,
                 )
             )
-            rt.state.used_duration = 360.0
-            # requested_duration = 50% of 7200 = 3600
             rt.update_requested_duration(7200)
 
-        # First transition - should NOT apply correction but SHOULD mark point
-        result = controller.handle_observation_period_transition(NOW)
+        # Startup half-way through the period
+        controller.handle_observation_period_transition(NOW + timedelta(hours=1))
+        for zone_id in controller.zone_ids:
+            rt = controller.get_zone_runtime(zone_id)
+            assert rt.state.period_fully_integrated is False
+            rt.state.used_duration = 360.0
 
-        assert result is True
+        controller.handle_observation_period_transition(NOW + timedelta(hours=2))
+
         for zone_id in controller.zone_ids:
             rt = controller.get_zone_runtime(zone_id)
             assert rt.pid.state is not None
-            # Integral unchanged - no correction on first period
-            assert rt.pid.state.integral == 30.0
-            # used_duration still reset
+            assert rt.pid.state.integral == 30.0  # Unchanged
             assert rt.state.used_duration == 0.0
-            # Convergence point marked for next period
-            assert rt.state.last_action_at == NOW
-            assert rt.state.last_requested_duration == pytest.approx(3600.0)
+            # The new period is entered at its boundary
+            assert rt.state.period_fully_integrated is True
 
 
 class TestMarkValveConvergencePoints:
@@ -1399,23 +1397,24 @@ class TestMarkValveConvergencePoints:
             "living_room": ZoneAction.TURN_ON,
             "bedroom": ZoneAction.TURN_OFF,
         }
-        controller.mark_valve_convergence_points(actions, NOW)
+        controller.mark_valve_convergence_points(actions)
 
         for zone_id in controller.zone_ids:
             rt = controller.get_zone_runtime(zone_id)
-            assert rt.state.last_action_at == NOW
             assert rt.state.last_requested_duration == 1800.0
 
     def test_skips_stay_on_and_stay_off(self, basic_config: ControllerConfig) -> None:
         """No convergence point for STAY_ON/STAY_OFF (too frequent)."""
         controller = HeatingController(basic_config, started_at=NOW)
+        for zone_id in controller.zone_ids:
+            controller.get_zone_runtime(zone_id).state.requested_duration = 1800.0
 
         actions = {
             "living_room": ZoneAction.STAY_ON,
             "bedroom": ZoneAction.STAY_OFF,
         }
-        controller.mark_valve_convergence_points(actions, NOW)
+        controller.mark_valve_convergence_points(actions)
 
         for zone_id in controller.zone_ids:
             rt = controller.get_zone_runtime(zone_id)
-            assert rt.state.last_action_at is None
+            assert rt.state.last_requested_duration == 0.0

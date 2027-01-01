@@ -138,7 +138,7 @@ uv run pytest
 ```
 
 The simulation tests are pure computation — no I/O, network, or Home Assistant
-dependencies. The full suite of 47 tests runs in about two seconds.
+dependencies. The full suite runs in about two seconds.
 
 ## File Layout
 

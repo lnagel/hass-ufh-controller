@@ -64,7 +64,7 @@ Coordinator._async_update_data()
     │
     ├─► Execute returned actions (all resent when force_update):
     │       ├─► Store pump_request, heat_request and flush_request in controller state
-    │       ├─► controller.mark_valve_convergence_points(valve_actions, now)
+    │       ├─► controller.mark_valve_convergence_points(valve_actions)
     │       ├─► Valve actions via switch services
     │       ├─► Pump request via switch service (if present)
     │       ├─► Heat request via switch service (if present)

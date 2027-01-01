@@ -106,8 +106,8 @@ class ZoneState:
     supply_coefficient: float | None = None
     used_duration: float = 0.0
     requested_duration: float = 0.0
-    last_action_at: datetime | None = None
     last_requested_duration: float = 0.0
+    period_fully_integrated: bool = False
 
     # Zone enabled state
     enabled: bool = True
@@ -215,11 +215,10 @@ class ZoneRuntime:
             controller_mode: Current controller operation mode.
 
         """
-        if self.state.current is None:
-            # No temperature reading - maintain last duty cycle
-            return
-
-        if self._should_pause_pid(controller_mode):
+        if self.state.current is None or self._should_pause_pid(controller_mode):
+            # Maintain last duty cycle; the period no longer qualifies for
+            # back-calculation
+            self.state.period_fully_integrated = False
             return
 
         self.pid.update(
@@ -359,28 +358,22 @@ class ZoneRuntime:
             # Fallback: simple accumulation
             self.state.used_duration += dt
 
-    def apply_period_end_back_calculation(
-        self, observation_period: int, controller_mode: OperationMode
-    ) -> None:
+    def apply_period_end_back_calculation(self, observation_period: int) -> None:
         """
         Apply back-calculation anti-windup at observation period boundary.
 
         Compares actual delivery (used_duration) against the duty cycle
         derived from the last convergence point (last_requested_duration)
         and corrects the integral term to prevent windup when the valve
-        couldn't deliver the commanded output. Skipped while PID integration
-        is paused, as a paused integral does not wind up.
+        couldn't deliver the commanded output. Skipped unless the PID
+        integrated throughout the period: a paused integral does not wind
+        up, and a period observed only in part has no comparable delivery.
 
         Args:
             observation_period: Full observation period in seconds.
-            controller_mode: Current controller operation mode.
 
         """
-        if self.pid.state is None:
-            return
-        if self._should_pause_pid(controller_mode):
-            return
-        if self.state.last_action_at is None:
+        if self.pid.state is None or not self.state.period_fully_integrated:
             return
         u_actual = (self.state.used_duration / observation_period) * 100
         u_commanded = (self.state.last_requested_duration / observation_period) * 100
@@ -390,14 +383,25 @@ class ZoneRuntime:
             dt=float(observation_period),
         )
 
-    def mark_convergence_point(self, now: datetime) -> None:
+    def mark_convergence_point(self) -> None:
         """Record a PWM convergence point for back-calculation anti-windup."""
-        self.state.last_action_at = now
         self.state.last_requested_duration = self.state.requested_duration
 
-    def reset_used_duration(self) -> None:
-        """Reset used_duration at the start of a new observation period."""
+    def start_period(self, *, from_start: bool) -> None:
+        """
+        Start a new observation period.
+
+        Resets used_duration and marks a convergence point. The period
+        qualifies for back-calculation only if it is observed from its start.
+
+        Args:
+            from_start: True if the period is entered at its boundary, False
+                after a startup or an outage in the middle of the period.
+
+        """
         self.state.used_duration = 0.0
+        self.mark_convergence_point()
+        self.state.period_fully_integrated = from_start
 
     def set_setpoint(self, setpoint: float) -> None:
         """

@@ -658,9 +658,7 @@ class HeatingController:
 
         return actions
 
-    def mark_valve_convergence_points(
-        self, actions: dict[str, ZoneAction], now: datetime
-    ) -> None:
+    def mark_valve_convergence_points(self, actions: dict[str, ZoneAction]) -> None:
         """
         Mark convergence points for zones with valve state transitions.
 
@@ -671,12 +669,11 @@ class HeatingController:
 
         Args:
             actions: Valve actions from evaluate().
-            now: Current time.
 
         """
         for zone_id, action in actions.items():
             if action in (ZoneAction.TURN_ON, ZoneAction.TURN_OFF):
-                self._zones[zone_id].mark_convergence_point(now)
+                self._zones[zone_id].mark_convergence_point()
 
     def get_summer_mode_value(self, *, heat_request: bool) -> SummerMode | None:
         """
@@ -807,8 +804,8 @@ class HeatingController:
         This method:
         1. Updates observation_start and period_elapsed
         2. Detects if we've transitioned to a new observation period
-        3. On period transition, applies back-calculation anti-windup (except
-           after startup), resets used_duration and marks convergence points
+        3. On period transition, applies back-calculation anti-windup and
+           starts the new period in every zone
         4. Updates last_force_update timestamp
 
         Args:
@@ -832,16 +829,12 @@ class HeatingController:
         )
 
         if new_period:
-            is_first_period = self._state.last_force_update is None
-            if not is_first_period:
-                observation_period = timing.observation_period
-                for runtime in self._zones.values():
-                    runtime.apply_period_end_back_calculation(
-                        observation_period, self._state.mode
-                    )
+            from_start = (
+                self._state.period_elapsed <= 2 * timing.controller_loop_interval
+            )
             for runtime in self._zones.values():
-                runtime.reset_used_duration()
-                runtime.mark_convergence_point(now)
+                runtime.apply_period_end_back_calculation(timing.observation_period)
+                runtime.start_period(from_start=from_start)
             self._state.last_force_update = now
 
         return new_period
