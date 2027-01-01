@@ -806,7 +806,7 @@ class UFHControllerDataUpdateCoordinator(
             )
 
         # Update PID controller
-        runtime.update_pid(dt, self._controller.mode)
+        runtime.update_pid(dt, self._controller.mode, temp_unavailable=temp_unavailable)
 
         # Update requested_duration from current duty cycle
         timing = self._controller.config.timing

@@ -135,6 +135,45 @@ class TestCoordinatorUpdateZoneFailure:
         # Zone should be in degraded state now
         assert runtime.state.zone_status == ZoneStatus.DEGRADED
 
+    async def test_temp_unavailable_pauses_pid(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry: MockConfigEntry,
+    ) -> None:
+        """Test that PID state is frozen while temp is unavailable, then resumes."""
+        mock_config_entry.add_to_hass(hass)
+        hass.states.async_set("sensor.zone1_temp", "20.5")
+        hass.states.async_set("switch.zone1_valve", "off")
+
+        coordinator = UFHControllerDataUpdateCoordinator(hass, mock_config_entry)
+        runtime = coordinator._controller.get_zone_runtime("zone1")
+        now = datetime.now(UTC)
+
+        mock_recorder = MagicMock()
+        mock_recorder.async_add_executor_job = AsyncMock(return_value={})
+
+        with patch(
+            "homeassistant.components.recorder.get_instance",
+            return_value=mock_recorder,
+        ):
+            await coordinator._update_zone("zone1", now, 60.0)
+            initial_state = runtime.pid.state
+            assert initial_state is not None
+            assert initial_state.duty_cycle > 0
+
+            hass.states.async_set("sensor.zone1_temp", "unavailable")
+            for minute in range(1, 61):
+                await coordinator._update_zone(
+                    "zone1", now + timedelta(minutes=minute), 60.0
+                )
+            assert runtime.pid.state == initial_state
+
+            hass.states.async_set("sensor.zone1_temp", "20.5")
+            await coordinator._update_zone("zone1", now + timedelta(minutes=61), 60.0)
+
+        assert runtime.pid.state is not None
+        assert runtime.pid.state.integral > initial_state.integral
+
     @pytest.mark.parametrize(
         ("valve_state", "expected_fallback"),
         [

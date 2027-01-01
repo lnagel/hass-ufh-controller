@@ -197,7 +197,13 @@ class ZoneRuntime:
             self.state.display_temp,
         )
 
-    def update_pid(self, dt: float, controller_mode: OperationMode) -> None:
+    def update_pid(
+        self,
+        dt: float,
+        controller_mode: OperationMode,
+        *,
+        temp_unavailable: bool = False,
+    ) -> None:
         """
         Update the PID controller for this zone.
 
@@ -210,9 +216,10 @@ class ZoneRuntime:
         Args:
             dt: Time delta since last update in seconds.
             controller_mode: Current controller operation mode.
+            temp_unavailable: Whether temperature reading is unavailable.
 
         """
-        if self.state.current is None:
+        if temp_unavailable or self.state.current is None:
             # No temperature reading - maintain last duty cycle
             return
 

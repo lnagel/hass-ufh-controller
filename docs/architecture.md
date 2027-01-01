@@ -30,7 +30,7 @@ Coordinator._async_update_data()
     ├─► For each zone:
     │       ├─► Read raw temperature from HA
     │       ├─► zone.update_temperature(raw_temp, dt)
-    │       ├─► zone.update_pid(dt, mode)
+    │       ├─► zone.update_pid(dt, mode, temp_unavail)
     │       ├─► Query Recorder for valve position and window state
     │       ├─► zone.update_historical(valve_position, window)
     │       ├─► zone.update_supply_coefficient(supply_temp, supply_target_temp)
