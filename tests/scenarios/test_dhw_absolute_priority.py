@@ -10,18 +10,21 @@ capture is deferred rather than cancelled.
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
-from homeassistant.const import STATE_OFF, STATE_ON
-from homeassistant.core import HomeAssistant
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant, ServiceCall
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ufh_controller.const import (
     DEFAULT_TIMING,
     DOMAIN,
+    FAIL_SAFE_TIMEOUT,
     SUBENTRY_TYPE_ZONE,
+    ControllerStatus,
     DHWPriority,
     OperationMode,
     TimingConfig,
     ValveState,
+    ZoneStatus,
 )
 from custom_components.ufh_controller.core.controller import (
     ControllerConfig,
@@ -113,7 +116,7 @@ def build_controller() -> HeatingController:
             ),
         ],
     )
-    return HeatingController(config, started_at=NOW)
+    return HeatingController(config, started_at=NOW, status=ControllerStatus.NORMAL)
 
 
 def demand_zone(
@@ -475,5 +478,47 @@ async def test_hold_off_uses_the_configured_recovery_time(
     assert armed is not None
     elapsed = (armed - before).total_seconds()
     assert RECOVERY - 5 <= elapsed <= RECOVERY + 5
+
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_sensor_fault_fail_safe_closes_healthy_zone(
+    hass: HomeAssistant,
+    mock_temp_sensor: None,
+) -> None:
+    """A sustained DHW sensor fault closes a healthy zone's open valve."""
+    hass.states.async_set("binary_sensor.dhw_active", STATE_OFF)
+
+    entry = absolute_entry()
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data.coordinator
+
+    # The sensor dropped out longer ago than the fail-safe timeout
+    hass.states.async_set("binary_sensor.dhw_active", STATE_UNAVAILABLE)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    coordinator.controller.state.dhw_sensor_fault_since = datetime.now(UTC) - timedelta(
+        seconds=FAIL_SAFE_TIMEOUT + 60
+    )
+
+    service_calls: list[str] = []
+
+    async def track_turn_off(call: ServiceCall) -> None:
+        service_calls.append(call.data["entity_id"])
+        hass.states.async_set(call.data["entity_id"], STATE_OFF)
+
+    hass.services.async_register("switch", "turn_off", track_turn_off)
+    hass.states.async_set("switch.zone1_valve", STATE_ON)
+
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    zone1 = coordinator.controller.get_zone_runtime("zone1")
+    assert coordinator.status == ControllerStatus.FAIL_SAFE
+    assert zone1.state.zone_status == ZoneStatus.NORMAL
+    assert service_calls == ["switch.zone1_valve"]
 
     await hass.config_entries.async_unload(entry.entry_id)

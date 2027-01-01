@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from custom_components.ufh_controller.const import (
+    DEFAULT_SUPPLY_TARGET_TEMP,
     ControllerStatus,
     OperationMode,
     SummerMode,
@@ -188,6 +189,46 @@ class TestSetZoneEnabled:
         controller = HeatingController(basic_config, started_at=NOW)
         result = controller.set_zone_enabled("unknown", enabled=True)
         assert result is False
+
+
+class TestSetOutdoorTemp:
+    """Test set_outdoor_temp method."""
+
+    def test_missing_reading_keeps_restored_target_while_initializing(
+        self, basic_config: ControllerConfig
+    ) -> None:
+        """Test a missing reading does not overwrite the restored supply target."""
+        controller = HeatingController(basic_config, started_at=NOW)
+        controller.state.supply_target_temp = 35.0
+
+        controller.set_outdoor_temp(None)
+
+        assert controller.state.supply_target_temp == 35.0
+
+    def test_reading_updates_target_while_initializing(
+        self, basic_config: ControllerConfig
+    ) -> None:
+        """Test a reading recalculates the supply target while initializing."""
+        controller = HeatingController(basic_config, started_at=NOW)
+
+        controller.set_outdoor_temp(2.5)
+
+        assert controller.state.outdoor_temp == 2.5
+        assert controller.state.supply_target_temp == 35.0
+
+    def test_missing_reading_falls_back_after_initializing(
+        self, basic_config: ControllerConfig
+    ) -> None:
+        """Test a missing reading falls back to the fixed supply target."""
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
+        controller.state.supply_target_temp = 35.0
+
+        controller.set_outdoor_temp(None)
+
+        assert controller.state.outdoor_temp is None
+        assert controller.state.supply_target_temp == DEFAULT_SUPPLY_TARGET_TEMP
 
 
 class TestUpdateZonePID:
@@ -573,7 +614,9 @@ class TestUpdateZoneHistorical:
         used_duration is now an internal accumulator rather than being
         calculated from recorder data.
         """
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
 
         # Set up zone with high duty cycle
         setup_zone_pid(controller, "living_room", 19.0, 60.0)
@@ -621,7 +664,9 @@ class TestRequestFieldsFromEvaluate:
         expected_heat: bool | None,
     ) -> None:
         """Test pump/heat request values for modes with fixed outputs."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
         controller.mode = mode
         actions = controller.evaluate(now=NOW)
         assert actions.pump_request is expected_pump
@@ -631,7 +676,9 @@ class TestRequestFieldsFromEvaluate:
         self, basic_config: ControllerConfig
     ) -> None:
         """Test heat mode requests pump and heat when valve is open and ready."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
 
         # Set up zone with valve on and fully open
         setup_zone_pid(controller, "living_room", 20.0, 60.0)
@@ -656,7 +703,9 @@ class TestRequestFieldsFromEvaluate:
         self, basic_config: ControllerConfig
     ) -> None:
         """Test heat mode without zone flow returns both requests False."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
 
         setup_zone_pid(controller, "living_room", 18.0, 60.0)
         setup_zone_historical(
@@ -676,7 +725,9 @@ class TestRequestFieldsFromEvaluate:
         """Test CYCLE mode rest hour returns pump_request=False (no flow)."""
         # hour 0 mod 8 == 0 → rest hour
         rest_hour = NOW.replace(hour=0)
-        controller = HeatingController(basic_config, started_at=rest_hour)
+        controller = HeatingController(
+            basic_config, started_at=rest_hour, status=ControllerStatus.NORMAL
+        )
         controller.mode = OperationMode.CYCLE
         actions = controller.evaluate(now=rest_hour)
         assert actions.pump_request is False
@@ -688,7 +739,9 @@ class TestRequestFieldsFromEvaluate:
         """Test CYCLE mode active hour with flow returns pump_request=True."""
         # hour 1 mod 8 == 1 → first zone active
         active_hour = NOW.replace(hour=1)
-        controller = HeatingController(basic_config, started_at=active_hour)
+        controller = HeatingController(
+            basic_config, started_at=active_hour, status=ControllerStatus.NORMAL
+        )
         controller.mode = OperationMode.CYCLE
 
         setup_zone_historical(
@@ -706,7 +759,9 @@ class TestRequestFieldsFromEvaluate:
         self, basic_config: ControllerConfig
     ) -> None:
         """Test safety net corrects heat_request when pump_request is False."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
         controller.mode = OperationMode.HEAT
 
         inconsistent = ControllerActions(
@@ -831,18 +886,15 @@ class TestGetSummerModeValueFailSafe:
             summer_mode_entity="select.boiler_summer",
             zones=[],
         )
-        controller = HeatingController(config, started_at=NOW)
+        controller = HeatingController(
+            config, started_at=NOW, status=ControllerStatus.FAIL_SAFE
+        )
         controller.mode = mode
-        controller.state.status = ControllerStatus.FAIL_SAFE
         return controller
 
     @pytest.mark.parametrize("heat_request", [True, False])
     def test_heat_mode_delegates_to_auto(self, *, heat_request: bool) -> None:
-        """
-        Test heat mode returns auto in fail-safe, whatever the heat request.
-
-        No zone is in fail-safe here, as with a controller-level DHW sensor fault.
-        """
+        """Test heat mode returns auto in fail-safe, whatever the heat request."""
         controller = self._controller(OperationMode.HEAT)
         assert (
             controller.get_summer_mode_value(heat_request=heat_request)
@@ -868,8 +920,27 @@ class TestGetSummerModeValueFailSafe:
         controller = self._controller(OperationMode.OFF)
         assert controller.get_summer_mode_value(heat_request=False) is None
 
-    def test_zone_fail_safe_delegates_to_auto(self) -> None:
-        """Test one zone in fail-safe delegates to auto while the rest heat."""
+    def test_no_summer_mode_entity_returns_none(self) -> None:
+        """Test fail-safe does not invent a value when no entity is configured."""
+        config = ControllerConfig(
+            controller_id="heating",
+            name="Heating",
+            zones=[],
+        )
+        controller = HeatingController(
+            config, started_at=NOW, status=ControllerStatus.FAIL_SAFE
+        )
+        assert controller.get_summer_mode_value(heat_request=False) is None
+
+
+class TestSummerModeFromEvaluate:
+    """Test the summer mode returned by evaluate()."""
+
+    @staticmethod
+    def _controller(
+        mode: OperationMode, status: ControllerStatus = ControllerStatus.NORMAL
+    ) -> HeatingController:
+        """Build a one-zone controller with a summer mode entity."""
         config = ControllerConfig(
             controller_id="heating",
             name="Heating",
@@ -883,21 +954,49 @@ class TestGetSummerModeValueFailSafe:
                 ),
             ],
         )
-        controller = HeatingController(config, started_at=NOW)
-        controller.state.status = ControllerStatus.DEGRADED
-        controller.get_zone_state("living_room").zone_status = ZoneStatus.FAIL_SAFE
-        assert controller.get_summer_mode_value(heat_request=True) == SummerMode.AUTO
+        controller = HeatingController(config, started_at=NOW, status=status)
+        controller.mode = mode
+        return controller
 
-    def test_no_summer_mode_entity_returns_none(self) -> None:
-        """Test fail-safe does not invent a value when no entity is configured."""
-        config = ControllerConfig(
-            controller_id="heating",
-            name="Heating",
-            zones=[],
+    @pytest.mark.parametrize(
+        ("mode", "expected"),
+        [
+            (OperationMode.HEAT, SummerMode.SUMMER),
+            (OperationMode.FLUSH, SummerMode.SUMMER),
+            (OperationMode.CYCLE, SummerMode.SUMMER),
+            (OperationMode.ALL_ON, SummerMode.WINTER),
+            (OperationMode.ALL_OFF, SummerMode.SUMMER),
+            (OperationMode.OFF, None),
+        ],
+    )
+    def test_mode_sets_summer_mode(
+        self, mode: OperationMode, expected: SummerMode | None
+    ) -> None:
+        """Test each mode returns its summer mode."""
+        controller = self._controller(mode)
+        assert controller.evaluate(now=NOW).summer_mode == expected
+
+    def test_controller_fail_safe_delegates_to_auto(self) -> None:
+        """Test controller fail-safe hands heating back to the boiler."""
+        controller = self._controller(
+            OperationMode.HEAT, status=ControllerStatus.FAIL_SAFE
         )
-        controller = HeatingController(config, started_at=NOW)
-        controller.state.status = ControllerStatus.FAIL_SAFE
-        assert controller.get_summer_mode_value(heat_request=False) is None
+        assert controller.evaluate(now=NOW).summer_mode == SummerMode.AUTO
+
+    def test_zone_fail_safe_delegates_to_auto(self) -> None:
+        """Test a zone in fail-safe hands heating back to the boiler."""
+        controller = self._controller(
+            OperationMode.HEAT, status=ControllerStatus.DEGRADED
+        )
+        controller.get_zone_state("living_room").zone_status = ZoneStatus.FAIL_SAFE
+        assert controller.evaluate(now=NOW).summer_mode == SummerMode.AUTO
+
+    def test_initializing_sets_no_summer_mode(self) -> None:
+        """Test no summer mode is set while initializing."""
+        controller = self._controller(
+            OperationMode.HEAT, status=ControllerStatus.INITIALIZING
+        )
+        assert controller.evaluate(now=NOW).summer_mode is None
 
 
 class TestComputeActionsWithFlushZones:
@@ -907,7 +1006,9 @@ class TestComputeActionsWithFlushZones:
         self, flush_config: ControllerConfig
     ) -> None:
         """Test that evaluate() returns actions for flush zones."""
-        controller = HeatingController(flush_config, started_at=NOW)
+        controller = HeatingController(
+            flush_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
 
         # Set up both zones with PID data
         setup_zone_pid(controller, "living_room", 20.0, 60.0)
@@ -937,7 +1038,9 @@ class TestComputeActionsWithFlushZones:
         self, flush_config: ControllerConfig
     ) -> None:
         """Test that flush zone evaluation receives flush_request parameter."""
-        controller = HeatingController(flush_config, started_at=NOW)
+        controller = HeatingController(
+            flush_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
 
         # Enable flush
         controller.state.flush_enabled = True

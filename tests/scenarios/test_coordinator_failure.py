@@ -269,6 +269,89 @@ class TestExecuteFailSafeActions:
         assert coordinator.data["controller"]["flush_request"] is False
 
 
+class TestFailSafeCommandResend:
+    """
+    Test which commands fail-safe sends once every output is already off.
+
+    Relays with a dead-man timeout only need a refresh once per observation
+    period, so a relay already in its target state gets no command in between.
+    """
+
+    @staticmethod
+    async def _setup_fail_safe_with_outputs_off(
+        hass: HomeAssistant, entry: MockConfigEntry
+    ) -> tuple[UFHControllerDataUpdateCoordinator, list[str]]:
+        """Set up a fail-safe controller whose outputs already report off."""
+        entry.add_to_hass(hass)
+        hass.states.async_set("sensor.zone1_temp", "20.5")
+        hass.states.async_set("switch.zone1_valve", "off")
+        hass.states.async_set("switch.pump_request", "off")
+        hass.states.async_set("switch.heat_request", "off")
+        hass.states.async_set("select.summer_mode", "auto")
+        hass.states.async_set("binary_sensor.dhw_active", "off")
+
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        service_calls: list[str] = []
+
+        async def track_call(call: ServiceCall) -> None:
+            service_calls.append(f"{call.domain}.{call.service}")
+
+        hass.services.async_register("switch", "turn_on", track_call)
+        hass.services.async_register("switch", "turn_off", track_call)
+        hass.services.async_register("select", "select_option", track_call)
+
+        coordinator = entry.runtime_data.coordinator
+
+        # The only zone has been failing for longer than the fail-safe timeout
+        hass.states.async_set("sensor.zone1_temp", "unavailable")
+        zone1 = coordinator.controller.get_zone_runtime("zone1")
+        zone1.state.last_successful_update = datetime.now(UTC) - timedelta(
+            seconds=FAIL_SAFE_TIMEOUT + 60
+        )
+
+        return coordinator, service_calls
+
+    async def test_no_commands_within_observation_period(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_all_entities: MockConfigEntry,
+    ) -> None:
+        """Test outputs already off get no command during the period."""
+        coordinator, service_calls = await self._setup_fail_safe_with_outputs_off(
+            hass, mock_config_entry_all_entities
+        )
+
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+
+        assert coordinator.status == ControllerStatus.FAIL_SAFE
+        assert service_calls == []
+
+    async def test_all_outputs_resent_at_period_boundary(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_all_entities: MockConfigEntry,
+    ) -> None:
+        """Test every output is resent once when a new period starts."""
+        coordinator, service_calls = await self._setup_fail_safe_with_outputs_off(
+            hass, mock_config_entry_all_entities
+        )
+        coordinator.controller.state.last_force_update = None
+
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+
+        assert coordinator.status == ControllerStatus.FAIL_SAFE
+        assert service_calls == [
+            "switch.turn_off",
+            "switch.turn_off",
+            "switch.turn_off",
+            "select.select_option",
+        ]
+
+
 class TestCriticalFailureDuringUpdate:
     """Test critical failure handling during _async_update_data."""
 

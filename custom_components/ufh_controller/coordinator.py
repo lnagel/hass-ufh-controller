@@ -622,10 +622,6 @@ class UFHControllerDataUpdateCoordinator(
                 seconds=self._controller.config.timing.controller_loop_interval
             )
 
-        # Skip zone evaluation while initializing
-        if self._controller.status == ControllerStatus.INITIALIZING:
-            return self._build_state_dict()
-
         # Evaluate all zones and get all actions
         actions = self._controller.evaluate(now=now)
 
@@ -653,11 +649,8 @@ class UFHControllerDataUpdateCoordinator(
                 heat_request=actions.heat_request, force_update=force_update
             )
 
-            summer_mode = self._controller.get_summer_mode_value(
-                heat_request=actions.heat_request
-            )
-            if summer_mode is not None:
-                await self._set_summer_mode(summer_mode, force_update=force_update)
+        if actions.summer_mode is not None:
+            await self._set_summer_mode(actions.summer_mode, force_update=force_update)
 
         return self._build_state_dict()
 
@@ -723,13 +716,6 @@ class UFHControllerDataUpdateCoordinator(
                 curve_config.outdoor_temp_warm,
                 curve_config.outdoor_temp_cold,
             )
-
-        if (
-            outdoor_temp is None
-            and self._controller.status == ControllerStatus.INITIALIZING
-        ):
-            # don't overwrite yet
-            return
 
         self._controller.set_outdoor_temp(outdoor_temp)
 
@@ -947,18 +933,11 @@ class UFHControllerDataUpdateCoordinator(
         *,
         force_update: bool = False,
     ) -> None:
-        """Execute valve actions respecting zone-level fail-safe."""
+        """Execute valve actions returned by the controller."""
         for zone_id, action in actions.items():
             runtime = self._controller.get_zone_runtime(zone_id)
             valve_entity = runtime.config.valve_switch
 
-            # Zone in fail-safe: force valve closed, ignore normal action
-            if runtime.state.zone_status == ZoneStatus.FAIL_SAFE:
-                await self._call_switch_service(valve_entity, turn_on=False)
-                runtime.state.valve_state = ValveState.OFF
-                continue
-
-            # Normal action execution
             if action == ZoneAction.TURN_ON:
                 await self._call_switch_service(valve_entity, turn_on=True)
                 runtime.state.valve_state = ValveState.ON
