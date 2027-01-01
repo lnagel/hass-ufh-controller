@@ -633,7 +633,7 @@ class UFHControllerDataUpdateCoordinator(
         self._controller.state.heat_request = actions.heat_request
 
         # Execute valve actions
-        await self._execute_valve_actions_with_isolation(
+        await self._execute_valve_actions(
             actions.valve_actions, force_update=force_update
         )
 
@@ -913,21 +913,6 @@ class UFHControllerDataUpdateCoordinator(
             LOGGER.info("Zone %s recovered to normal operation", zone_id)
 
     async def _execute_valve_actions(
-        self,
-        actions: dict[str, ZoneAction],
-    ) -> None:
-        """Execute valve actions by calling switch services."""
-        for zone_id, action in actions.items():
-            runtime = self._controller.get_zone_runtime(zone_id)
-            valve_entity = runtime.config.valve_switch
-
-            if action == ZoneAction.TURN_ON:
-                await self._call_switch_service(valve_entity, turn_on=True)
-            elif action == ZoneAction.TURN_OFF:
-                await self._call_switch_service(valve_entity, turn_on=False)
-            # STAY_ON and STAY_OFF don't require action
-
-    async def _execute_valve_actions_with_isolation(
         self,
         actions: dict[str, ZoneAction],
         *,

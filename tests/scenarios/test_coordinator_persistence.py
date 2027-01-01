@@ -1099,10 +1099,10 @@ async def test_valve_actions_execute_after_initialization(
     # After setup with temp sensor, controller should be NORMAL
     assert coordinator.status == ControllerStatus.NORMAL
 
-    # Mock the _execute_valve_actions_with_isolation method to track calls
+    # Mock the _execute_valve_actions method to track calls
     with patch.object(
         coordinator,
-        "_execute_valve_actions_with_isolation",
+        "_execute_valve_actions",
         new_callable=AsyncMock,
     ) as mock_execute:
         await coordinator.async_refresh()
