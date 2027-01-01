@@ -7,6 +7,7 @@ import pytest
 from custom_components.ufh_controller.const import (
     DEFAULT_PID,
     DEFAULT_SETPOINT,
+    ControllerStatus,
     OperationMode,
     ValveState,
 )
@@ -172,6 +173,64 @@ class TestEvaluateZonesOffMode:
 
         # Off mode returns empty actions
         assert actions == {}
+
+
+class TestEvaluateFailSafe:
+    """Test evaluate while the controller is in fail-safe."""
+
+    @pytest.mark.parametrize(
+        "mode",
+        [
+            OperationMode.HEAT,
+            OperationMode.FLUSH,
+            OperationMode.CYCLE,
+            OperationMode.ALL_ON,
+            OperationMode.ALL_OFF,
+        ],
+    )
+    def test_closes_valves_and_clears_requests(
+        self, basic_config: ControllerConfig, mode: OperationMode
+    ) -> None:
+        """Test fail-safe closes all valves and turns off every request."""
+        controller = HeatingController(basic_config, started_at=NOW)
+
+        # Set up a zone that is open, flowing and heating
+        setup_zone_pid(controller, "living_room", 20.0, 60.0)
+        setup_zone_historical(
+            controller,
+            "living_room",
+            valve_position=1.0,
+            window=False,
+        )
+        runtime = controller.get_zone_runtime("living_room")
+        runtime.update_requested_duration(7200)
+        runtime.state.valve_state = ValveState.ON
+        assert controller.evaluate(now=datetime.now(UTC)).heat_request is True
+
+        controller.mode = mode
+        controller.state.status = ControllerStatus.FAIL_SAFE
+
+        actions = controller.evaluate(now=datetime.now(UTC))
+
+        assert actions.valve_actions == {
+            "living_room": ZoneAction.TURN_OFF,
+            "bedroom": ZoneAction.TURN_OFF,
+        }
+        assert actions.pump_request is False
+        assert actions.heat_request is False
+        assert actions.flush_request is False
+
+    def test_off_mode_returns_no_actions(self, basic_config: ControllerConfig) -> None:
+        """Test off mode takes no actions even in fail-safe."""
+        controller = HeatingController(basic_config, started_at=NOW)
+        controller.mode = OperationMode.OFF
+        controller.state.status = ControllerStatus.FAIL_SAFE
+
+        actions = controller.evaluate(now=datetime.now(UTC))
+
+        assert actions.valve_actions == {}
+        assert actions.pump_request is None
+        assert actions.heat_request is None
 
 
 class TestEvaluateZonesCycleMode:

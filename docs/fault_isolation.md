@@ -44,7 +44,8 @@ A controller-level fault can then raise this status, but never lower it, so the 
 The `binary_sensor.{controller_id}_status` entity shows `on` (problem) when degraded or fail-safe.
 
 When the controller status is `fail_safe`, all valves are closed and pump and heat
-request are turned off.
+request are turned off. The Pump Request, Heat Request and Flush Request sensors
+report off for as long as it lasts.
 
 Zone failure tracking runs in every operation mode, so the controller can reach
 `fail_safe` even in `off` mode. Because `off` mode takes no actions at all, the

@@ -40,6 +40,7 @@ Coordinator._async_update_data()
     │       └─► zone.update_failure_state(now, temp_unavail, valve_unavail)
     │
     ├─► controller.evaluate(now) → ControllerActions
+    │       ├─► Fail-safe (any mode but off): all valves off, pump and heat request off
     │       ├─► Evaluate regular zones first
     │       ├─► Compute flush_request
     │       ├─► Evaluate flush zones

@@ -562,25 +562,6 @@ class UFHControllerDataUpdateCoordinator(
         """Return the current controller operational status."""
         return self._controller.status
 
-    async def _execute_fail_safe_actions(self) -> None:
-        """Execute fail-safe mode actions - close all valves and disable heating."""
-        # Close all valves
-        for zone_id in self._controller.zone_ids:
-            runtime = self._controller.get_zone_runtime(zone_id)
-            await self._call_switch_service(runtime.config.valve_switch, turn_on=False)
-            # Update zone state to reflect valve is off
-            runtime.state.valve_state = ValveState.OFF
-
-        # Turn off heat request first, then pump (heat depends on pump)
-        await self._execute_heat_request(heat_request=False)
-        await self._execute_pump_request(pump_request=False)
-
-        summer_mode = self._controller.get_summer_mode_value(
-            heat_request=False, fail_safe=True
-        )
-        if summer_mode is not None:
-            await self._set_summer_mode(summer_mode)
-
     async def _async_update_data(self) -> dict[str, Any]:
         """Update data via controller logic."""
         # Load stored state on first run (fallback restoration)
@@ -641,14 +622,6 @@ class UFHControllerDataUpdateCoordinator(
                 seconds=self._controller.config.timing.controller_loop_interval
             )
 
-        # Controller fail-safe, from all zones failing or a controller-level fault
-        if (
-            self._controller.status == ControllerStatus.FAIL_SAFE
-            and self._controller.mode != OperationMode.OFF
-        ):
-            await self._execute_fail_safe_actions()
-            return self._build_state_dict()
-
         # Skip zone evaluation while initializing
         if self._controller.status == ControllerStatus.INITIALIZING:
             return self._build_state_dict()
@@ -681,8 +654,7 @@ class UFHControllerDataUpdateCoordinator(
             )
 
             summer_mode = self._controller.get_summer_mode_value(
-                heat_request=actions.heat_request,
-                fail_safe=self._controller.any_zone_in_fail_safe,
+                heat_request=actions.heat_request
             )
             if summer_mode is not None:
                 await self._set_summer_mode(summer_mode, force_update=force_update)

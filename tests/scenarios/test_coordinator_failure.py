@@ -224,14 +224,14 @@ class TestCoordinatorUpdateZoneFailure:
 class TestExecuteFailSafeActions:
     """Test fail-safe action execution."""
 
-    async def test_execute_fail_safe_closes_valves(
+    async def test_fail_safe_closes_valves_and_clears_requests(
         self,
         hass: HomeAssistant,
         mock_config_entry: MockConfigEntry,
     ) -> None:
-        """Test that fail-safe mode closes all valves."""
+        """Test that fail-safe closes all valves and publishes requests as off."""
         mock_config_entry.add_to_hass(hass)
-        hass.states.async_set("sensor.zone1_temp", "20.5")
+        hass.states.async_set("sensor.zone1_temp", "unavailable")
         hass.states.async_set("switch.zone1_valve", "on")
 
         # Mock switch service
@@ -240,13 +240,33 @@ class TestExecuteFailSafeActions:
 
         coordinator = UFHControllerDataUpdateCoordinator(hass, mock_config_entry)
 
-        # Execute fail-safe
-        await coordinator._execute_fail_safe_actions()
-
-        # Check valve state is set to off in zone runtime
+        # The only zone has been failing for longer than the fail-safe timeout
         runtime = coordinator.controller.get_zone_runtime("zone1")
         assert runtime is not None
+        runtime.state.last_successful_update = datetime.now(UTC) - timedelta(
+            seconds=FAIL_SAFE_TIMEOUT + 60
+        )
+        runtime.state.zone_status = ZoneStatus.FAIL_SAFE
+
+        # Requests left on by the last evaluation before fail-safe
+        coordinator.controller.state.pump_request = True
+        coordinator.controller.state.heat_request = True
+        coordinator.controller.state.flush_request = True
+
+        mock_recorder = MagicMock()
+        mock_recorder.async_add_executor_job = AsyncMock(return_value={})
+
+        with patch(
+            "homeassistant.components.recorder.get_instance",
+            return_value=mock_recorder,
+        ):
+            await coordinator.async_refresh()
+
+        assert coordinator.status == ControllerStatus.FAIL_SAFE
         assert runtime.state.valve_state == ValveState.OFF
+        assert coordinator.data["controller"]["pump_request"] is False
+        assert coordinator.data["controller"]["heat_request"] is False
+        assert coordinator.data["controller"]["flush_request"] is False
 
 
 class TestCriticalFailureDuringUpdate:

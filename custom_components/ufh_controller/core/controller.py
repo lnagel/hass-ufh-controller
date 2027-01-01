@@ -574,6 +574,19 @@ class HeatingController:
             flush_request=flush_request,
         )
 
+    def _evaluate_fail_safe(self) -> ControllerActions:
+        """
+        Fail-safe - all valves closed, pump and heat request off.
+
+        Applies in every mode except off, which takes no actions at all. Valves
+        are commanded closed every cycle, whatever their last known state.
+        """
+        return ControllerActions(
+            valve_actions=dict.fromkeys(self._zones, ZoneAction.TURN_OFF),
+            pump_request=False,
+            heat_request=False,
+        )
+
     def evaluate(self, *, now: datetime) -> ControllerActions:
         """
         Evaluate all zones and compute all controller actions.
@@ -589,7 +602,12 @@ class HeatingController:
 
         """
         mode = self._state.mode
-        if mode == OperationMode.HEAT:
+        if (
+            self._state.status == ControllerStatus.FAIL_SAFE
+            and mode != OperationMode.OFF
+        ):
+            actions = self._evaluate_fail_safe()
+        elif mode == OperationMode.HEAT:
             actions = self._evaluate_heat_mode(now)
         elif mode == OperationMode.FLUSH:
             actions = self._evaluate_flush_mode()
@@ -608,16 +626,15 @@ class HeatingController:
 
         return actions
 
-    def get_summer_mode_value(
-        self, *, heat_request: bool, fail_safe: bool = False
-    ) -> SummerMode | None:
+    def get_summer_mode_value(self, *, heat_request: bool) -> SummerMode | None:
         """
         Determine the summer mode value for the boiler.
 
+        Zone control is lost when the controller or any zone is in fail-safe.
+        Only heat mode then delegates to the boiler.
+
         Args:
             heat_request: Current heat request state.
-            fail_safe: Whether zone control has been lost (any zone in
-                fail-safe). Only heat mode delegates to the boiler.
 
         Returns:
             SummerMode.AUTO to hand control to the boiler, SummerMode.WINTER
@@ -641,7 +658,10 @@ class HeatingController:
             return SummerMode.WINTER
 
         # Heat is the only automatic mode: delegate so fallback thermostats get supply
-        if fail_safe:
+        if (
+            self._state.status == ControllerStatus.FAIL_SAFE
+            or self.any_zone_in_fail_safe
+        ):
             return SummerMode.AUTO
 
         return SummerMode.WINTER if heat_request else SummerMode.SUMMER
