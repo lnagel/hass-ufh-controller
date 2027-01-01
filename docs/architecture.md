@@ -10,7 +10,7 @@ This document describes the layered architecture of the UFH Controller and the r
 
 **Controller** (Pure decision engine)
 - Holds global config/state (status, mode, timing, DHW, flush)
-- `evaluate()` returns all actions (valves, heat_request, flush_request) with no side effects
+- `evaluate()` returns all actions (valves, heat_request, flush_request, summer_mode) with no side effects
 
 **Zone** (Single-zone control)
 - Owns config, PID controller, and mutable state
@@ -40,12 +40,14 @@ Coordinator._async_update_data()
     │       └─► zone.update_failure_state(now, temp_unavail, valve_unavail)
     │
     ├─► controller.evaluate(now) → ControllerActions
+    │       ├─► Return no actions while initializing
     │       ├─► Return all-off actions when in fail-safe
     │       ├─► Evaluate regular zones first
     │       ├─► Compute flush_request
     │       ├─► Evaluate flush zones
     │       ├─► Aggregate heat_request from flowing zones
-    │       └─► Return actions (valves, heat_request, flush_request)
+    │       ├─► Close valves of zones in fail-safe
+    │       └─► Return actions (valves, heat_request, flush_request, summer_mode)
     │
     ├─► Execute returned actions:
     │       ├─► Store heat_request in controller state
