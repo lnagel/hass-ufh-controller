@@ -362,12 +362,15 @@ class TestDHWBlockModeInteraction:
     def test_all_on_is_not_overridden(self) -> None:
         """Explicit manual override states user intent and is respected."""
         controller = HeatingController(
-            make_config(DHWPriority.ABSOLUTE), started_at=NOW
+            make_config(DHWPriority.ABSOLUTE),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
         )
         controller.mode = OperationMode.ALL_ON
         controller.update_dhw_state(dhw_active=True, now=NOW)
 
         actions = controller.evaluate(now=NOW)
+        assert len(actions.valve_actions) == 2
         assert all(
             action in {ZoneAction.TURN_ON, ZoneAction.STAY_ON}
             for action in actions.valve_actions.values()

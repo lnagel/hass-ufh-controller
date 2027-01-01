@@ -41,7 +41,7 @@ Coordinator._async_update_data()
     │
     ├─► controller.evaluate(now) → ControllerActions
     │       ├─► Return no actions while initializing
-    │       ├─► Return all-off actions when in fail-safe
+    │       ├─► Close all valves and clear requests in fail-safe (except off mode)
     │       ├─► Evaluate regular zones first
     │       ├─► Compute flush_request
     │       ├─► Evaluate flush zones

@@ -176,7 +176,9 @@ class TestEvaluateZonesOffMode:
 
     def test_no_actions_returned(self, basic_config: ControllerConfig) -> None:
         """Test off mode returns no actions - no state detection, no changes."""
-        controller = HeatingController(basic_config, started_at=NOW)
+        controller = HeatingController(
+            basic_config, started_at=NOW, status=ControllerStatus.NORMAL
+        )
 
         # Simulate valve already being on (as if previously executed in all_on mode)
         zone_state = controller.get_zone_state("living_room")
@@ -280,6 +282,8 @@ class TestEvaluateZoneFailSafe:
         ("valve_state", "expected"),
         [
             (ValveState.ON, ZoneAction.TURN_OFF),
+            (ValveState.UNKNOWN, ZoneAction.TURN_OFF),
+            (ValveState.UNAVAILABLE, ZoneAction.TURN_OFF),
             (ValveState.OFF, ZoneAction.STAY_OFF),
         ],
     )

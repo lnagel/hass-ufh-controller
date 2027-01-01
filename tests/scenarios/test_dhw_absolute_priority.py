@@ -486,7 +486,7 @@ async def test_sensor_fault_fail_safe_closes_healthy_zone(
     hass: HomeAssistant,
     mock_temp_sensor: None,
 ) -> None:
-    """A sustained DHW sensor fault closes a healthy zone's open valve."""
+    """A sustained DHW sensor fault closes a healthy zone's valve with one command."""
     hass.states.async_set("binary_sensor.dhw_active", STATE_OFF)
 
     entry = absolute_entry()

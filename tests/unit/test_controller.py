@@ -214,7 +214,7 @@ class TestSetOutdoorTemp:
         controller.set_outdoor_temp(2.5)
 
         assert controller.state.outdoor_temp == 2.5
-        assert controller.state.supply_target_temp == 35.0
+        assert controller.state.supply_target_temp == pytest.approx(35.0)
 
     def test_missing_reading_falls_back_after_initializing(
         self, basic_config: ControllerConfig

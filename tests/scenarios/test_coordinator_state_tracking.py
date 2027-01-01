@@ -17,7 +17,6 @@ from custom_components.ufh_controller.const import (
     FAIL_SAFE_TIMEOUT,
     OperationMode,
     SummerMode,
-    ZoneStatus,
 )
 from custom_components.ufh_controller.coordinator import (
     UFHControllerDataUpdateCoordinator,
@@ -161,7 +160,6 @@ async def test_fail_safe_sets_expected_state_for_summer_mode(
     zone1.state.last_successful_update = datetime.now(UTC) - timedelta(
         seconds=FAIL_SAFE_TIMEOUT + 60
     )
-    zone1.state.zone_status = ZoneStatus.FAIL_SAFE
 
     mock_recorder = MagicMock()
     mock_recorder.async_add_executor_job = AsyncMock(return_value={})

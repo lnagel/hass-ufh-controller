@@ -221,8 +221,8 @@ class TestCoordinatorUpdateZoneFailure:
         assert runtime.state.valve_position == expected_fallback
 
 
-class TestExecuteFailSafeActions:
-    """Test fail-safe action execution."""
+class TestFailSafeActions:
+    """Test the actions executed in fail-safe."""
 
     async def test_fail_safe_closes_valves_and_clears_requests(
         self,
@@ -246,7 +246,6 @@ class TestExecuteFailSafeActions:
         runtime.state.last_successful_update = datetime.now(UTC) - timedelta(
             seconds=FAIL_SAFE_TIMEOUT + 60
         )
-        runtime.state.zone_status = ZoneStatus.FAIL_SAFE
 
         # Requests left on by the last evaluation before fail-safe
         coordinator.controller.state.pump_request = True
