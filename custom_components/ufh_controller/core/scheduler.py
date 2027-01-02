@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from custom_components.ufh_controller.const import ValveState
+
 from .zone import ZoneAction, ZoneRuntime
 
 if TYPE_CHECKING:
@@ -38,9 +40,10 @@ def apply_flow_constraint(
     Constrain zone TURN_ON actions to keep aggregate flow within the maximum.
 
     Zones already ON (STAY_ON) are committed and cannot be preempted.
-    TURN_ON candidates are sorted by remaining quota descending (front-loading:
-    zones needing the most time get priority). Zones without a nominal_flow_rate
-    pass through unconstrained.
+    Closed valves follow by remaining quota descending (front-loading: zones
+    needing the most time get priority). Valves in an unknown or unavailable
+    state are attempted last. Zones without a nominal_flow_rate pass through
+    unconstrained.
 
     If a single zone's flow exceeds remaining capacity and no other zones are
     running, it turns on anyway (never starve a zone).
@@ -55,41 +58,33 @@ def apply_flow_constraint(
 
     """
     result = dict(desired_actions)
+    total_flow = 0.0
+    any_running = False
 
-    # Committed flow from zones that are staying on
-    any_running = any(action == ZoneAction.STAY_ON for action in result.values())
-    committed_flow = 0.0
-    for zone_id, action in result.items():
-        if action == ZoneAction.STAY_ON:
-            flow_rate = zones[zone_id].config.nominal_flow_rate
-            if flow_rate is not None:
-                committed_flow += flow_rate
-
-    # Collect TURN_ON candidates that have a flow rate
-    candidates: list[tuple[str, float, float]] = []
-    for zone_id, action in result.items():
-        if action != ZoneAction.TURN_ON:
-            continue
-        flow_rate = zones[zone_id].config.nominal_flow_rate
-        if flow_rate is None:
-            continue
-        remaining_quota = (
-            zones[zone_id].state.requested_duration - zones[zone_id].state.used_duration
+    def priority(zone_id: str) -> tuple[bool, bool, float]:
+        """Open valves first, then closed ones by remaining quota, others last."""
+        state = zones[zone_id].state
+        return (
+            state.valve_state != ValveState.ON,
+            state.valve_state != ValveState.OFF,
+            -state.remaining_duration,
         )
-        candidates.append((zone_id, remaining_quota, flow_rate))
 
-    # Sort by remaining quota descending (front-load high-demand zones)
-    candidates.sort(key=lambda c: c[1], reverse=True)
-
-    for zone_id, _remaining_quota, flow_rate in candidates:
+    for zone_id in sorted(result, key=priority):
+        if result[zone_id] not in (ZoneAction.STAY_ON, ZoneAction.TURN_ON):
+            continue
+        flow_rate = zones[zone_id].config.nominal_flow_rate or 0.0
+        exceeds_max = round(total_flow + flow_rate, 3) > optimal_flow_rate_max
         # With no other zone running, a single zone is never starved
         if (
-            round(committed_flow + flow_rate, 3) <= optimal_flow_rate_max
-            or not any_running
+            result[zone_id] == ZoneAction.TURN_ON
+            and flow_rate
+            and exceeds_max
+            and any_running
         ):
-            committed_flow += flow_rate
-            any_running = True
-        else:
             result[zone_id] = ZoneAction.STAY_OFF
+        else:
+            total_flow += flow_rate
+            any_running = True
 
     return result

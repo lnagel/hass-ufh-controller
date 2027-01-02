@@ -100,7 +100,7 @@ The zone evaluation follows a priority-based decision tree:
 
 When `optimal_flow_rate_max` is configured (see [Flow Scheduling](configuration.md#flow-scheduling)), the decisions for all circuits in `heat` mode are post-processed against the zones' `nominal_flow_rate`, whether a circuit opens for its quota or to flush. The constraint only ever turns a `turn on` into `stay off`; it never closes a valve.
 
-The flow of zones staying on is committed. Zones about to turn on are sorted by remaining quota, largest first, and admitted while the total stays within `optimal_flow_rate_max`. The rest stay off until a later cycle. When no zone is running, the first candidate is always admitted. Zones without a `nominal_flow_rate` are not constrained and do not count toward the maximum.
+The flow of zones staying on is committed. Closed valves about to turn on follow by remaining quota, largest first, and are admitted while the total stays within `optimal_flow_rate_max`. Valves in an unknown or unavailable state are attempted last, with the flow that is left. The rest stay off until a later cycle. When no zone is running, the first candidate is always admitted. Zones without a `nominal_flow_rate` are not constrained and do not count toward the maximum.
 
 The minimum flow never holds back a valve. It only applies to the [heat request](#heat-request-logic).
 
