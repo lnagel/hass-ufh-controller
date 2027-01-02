@@ -765,6 +765,44 @@ class UFHControllerDataUpdateCoordinator(
 
         runtime.state.temp_unavailable = temp_unavailable
 
+        # Sync valve state from HA entity to detect external changes
+        current_valve_state = self.hass.states.get(runtime.config.valve_switch)
+        runtime.state.valve_state = ValveState.from_ha_state(current_valve_state)
+
+        # Determine if valve entity is unavailable or unknown
+        valve_unavailable = runtime.state.valve_state in (
+            ValveState.UNAVAILABLE,
+            ValveState.UNKNOWN,
+        )
+
+        # Log if valve entity is unavailable or unknown
+        if runtime.state.valve_state == ValveState.UNAVAILABLE:
+            LOGGER.warning(
+                "Valve entity %s unavailable for zone %s (entity %s)",
+                runtime.config.valve_switch,
+                zone_id,
+                "not found" if current_valve_state is None else "unavailable",
+            )
+        elif runtime.state.valve_state == ValveState.UNKNOWN:
+            LOGGER.warning(
+                "Valve entity %s has unknown state for zone %s",
+                runtime.config.valve_switch,
+                zone_id,
+            )
+
+        # Track zone-level failure state
+        result = runtime.update_failure_state(
+            now,
+            temp_unavailable=temp_unavailable,
+            valve_unavailable=valve_unavailable,
+        )
+        self._log_zone_status_transition(
+            zone_id,
+            result,
+            temp_unavailable=temp_unavailable,
+            valve_unavailable=valve_unavailable,
+        )
+
         # Update PID controller
         runtime.update_pid(dt, self._controller.mode)
 
@@ -845,46 +883,6 @@ class UFHControllerDataUpdateCoordinator(
 
         # Update used_duration based on flow and heat performance
         runtime.update_used_duration(dt)
-
-        # Sync valve state from actual HA entity
-        # This ensures we detect when external factors change the valve state
-        # (e.g., user toggle, automation, device reset)
-        current_valve_state = self.hass.states.get(runtime.config.valve_switch)
-        runtime.state.valve_state = ValveState.from_ha_state(current_valve_state)
-
-        # Determine if valve entity is unavailable or unknown
-        valve_unavailable = runtime.state.valve_state in (
-            ValveState.UNAVAILABLE,
-            ValveState.UNKNOWN,
-        )
-
-        # Log if valve entity is unavailable or unknown
-        if runtime.state.valve_state == ValveState.UNAVAILABLE:
-            LOGGER.warning(
-                "Valve entity %s unavailable for zone %s (entity %s)",
-                runtime.config.valve_switch,
-                zone_id,
-                "not found" if current_valve_state is None else "unavailable",
-            )
-        elif runtime.state.valve_state == ValveState.UNKNOWN:
-            LOGGER.warning(
-                "Valve entity %s has unknown state for zone %s",
-                runtime.config.valve_switch,
-                zone_id,
-            )
-
-        # Track zone-level failure state
-        result = runtime.update_failure_state(
-            now,
-            temp_unavailable=temp_unavailable,
-            valve_unavailable=valve_unavailable,
-        )
-        self._log_zone_status_transition(
-            zone_id,
-            result,
-            temp_unavailable=temp_unavailable,
-            valve_unavailable=valve_unavailable,
-        )
 
     def _log_zone_status_transition(
         self,

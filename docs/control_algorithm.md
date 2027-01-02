@@ -42,6 +42,8 @@ When paused:
 
 This prevents the common problem of integral windup where the integral term accumulates while the room temperature is unstable after a window opening, which would cause overshoot when normal control resumes.
 
+While the valve entity is unavailable, only the integral is held; the duty cycle keeps updating.
+
 ### Time Windows
 
 | Window | Duration | Calculation                                  |

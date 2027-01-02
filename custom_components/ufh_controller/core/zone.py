@@ -224,6 +224,8 @@ class ZoneRuntime:
             setpoint=self.state.setpoint,
             current=self.state.current,
             dt=dt,
+            integrate=self.state.zone_status
+            not in (ZoneStatus.DEGRADED, ZoneStatus.FAIL_SAFE),
         )
 
     def _should_pause_pid(self, controller_mode: OperationMode) -> bool:
