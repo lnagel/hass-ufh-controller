@@ -7,8 +7,7 @@ for temperature regulation in heating zones.
 
 from dataclasses import dataclass, field
 
-OUTPUT_MIN = 0.0
-OUTPUT_MAX = 100.0
+MAX_DUTY = 100.0
 
 
 @dataclass(frozen=True)
@@ -85,18 +84,16 @@ class PIDController:
         last_current = self._state.current if self._state else current
         derivative = -self.kd * (current - last_current) / dt
 
-        # Integral term - paused when it would push a saturated output further
+        # Integral term, not accumulated while it would push further into saturation
         integral = self._state.integral if self._state else 0.0
         output = proportional + integral + derivative
-        winding_up = output > OUTPUT_MAX and error > 0
-        winding_down = output < OUTPUT_MIN and error < 0
-        if not (winding_up or winding_down):
+        saturated = (output > MAX_DUTY and error > 0) or (output < 0.0 and error < 0)
+        if not saturated:
             integral += self.ki * error * dt
         integral = max(self.integral_min, min(self.integral_max, integral))
 
         # Output clamped to 0-100%
-        output = proportional + integral + derivative
-        duty_cycle = max(OUTPUT_MIN, min(OUTPUT_MAX, output))
+        duty_cycle = max(0.0, min(MAX_DUTY, proportional + integral + derivative))
 
         self._state = PIDState(
             current=current,
