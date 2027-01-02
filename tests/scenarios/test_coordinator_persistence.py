@@ -84,12 +84,12 @@ async def test_coordinator_loads_stored_state(
     runtime = coordinator.controller.get_zone_runtime("zone1")
     assert runtime is not None
     assert runtime.pid.state is not None
+    assert runtime.pid.state.current == 20.8
     assert runtime.pid.state.error == 2.0
     assert runtime.pid.state.proportional == 30.0
     assert runtime.pid.state.integral == 45.5
     assert runtime.pid.state.derivative == 1.5
     assert runtime.pid.state.duty_cycle == 55.0
-    assert runtime.pid.state.current == 20.8
 
     # Check EMA temperature was restored (value between stored and raw)
     assert runtime.state.current is not None
@@ -126,7 +126,12 @@ async def test_coordinator_save_state_format(
     # Set PID state that should be persisted
     runtime.pid.set_state(
         PIDState(
-            error=1.5, proportional=25.0, integral=75.0, derivative=0.8, duty_cycle=65.0
+            current=21.5,
+            error=1.5,
+            proportional=25.0,
+            integral=75.0,
+            derivative=0.8,
+            duty_cycle=65.0,
         )
     )
 
@@ -318,6 +323,7 @@ async def test_crash_recovery_mid_update_valve_remains_safe(
                 "pid_integral": 50.0,  # Significant integral = heating demand
                 "pid_derivative": 0.0,
                 "duty_cycle": 100.0,
+                "current": 21.0,
                 "setpoint": 22.0,
                 "enabled": True,
             },
@@ -379,6 +385,7 @@ async def test_crash_recovery_preserves_valve_off_when_duty_cycle_zero(
                 "pid_integral": 0.0,
                 "pid_derivative": 0.0,
                 "duty_cycle": 0.0,
+                "current": 20.0,
                 "setpoint": 20.0,
                 "enabled": True,
             },
@@ -430,6 +437,7 @@ async def test_crash_recovery_no_integral_windup_during_disabled_period(
                 "pid_integral": 25.0,
                 "pid_derivative": 0.0,
                 "duty_cycle": 50.0,
+                "current": 21.5,
                 "setpoint": 22.0,
                 "enabled": False,  # Zone was disabled
             },
@@ -516,6 +524,7 @@ async def test_crash_recovery_no_integral_windup_with_window_open(
                 "pid_integral": 30.0,
                 "pid_derivative": 0.0,
                 "duty_cycle": 80.0,
+                "current": 21.0,
                 "setpoint": 22.0,
                 "enabled": True,
             },
@@ -630,6 +639,7 @@ async def test_crash_recovery_state_consistency_after_multiple_restarts(
                 "pid_integral": pid_state.integral,
                 "pid_derivative": pid_state.derivative,
                 "duty_cycle": pid_state.duty_cycle,
+                "current": pid_state.current,
                 "setpoint": setpoint_session1,
                 "enabled": runtime.state.enabled,
             },
@@ -684,6 +694,7 @@ async def test_crash_recovery_valve_action_sequence_integrity(
                 "pid_integral": 60.0,  # High demand
                 "pid_derivative": 0.0,
                 "duty_cycle": 100.0,
+                "current": 20.0,
                 "setpoint": 22.0,
                 "enabled": True,
             },
@@ -757,6 +768,7 @@ async def test_crash_recovery_mode_preserved_across_restart(
                     "pid_integral": 0.0,
                     "pid_derivative": 0.0,
                     "duty_cycle": 0.0,
+                    "current": 21.0,
                     "setpoint": 21.0,
                     "enabled": True,
                 },
@@ -828,6 +840,7 @@ async def test_crash_recovery_partial_zone_state_restoration(
             "zone1": {
                 "pid_integral": 35.0,
                 "duty_cycle": 35.0,  # Required to trigger restore
+                "current": 20.0,
                 # Missing: pid_error, pid_proportional, pid_derivative, setpoint
             },
         },
@@ -918,6 +931,7 @@ async def test_flush_enabled_restored_from_state(
                 "pid_integral": 0.0,
                 "pid_derivative": 0.0,
                 "duty_cycle": 0.0,
+                "current": 21.0,
             },
         },
     }
@@ -951,6 +965,7 @@ async def test_flush_enabled_defaults_to_false_when_not_stored(
                 "pid_integral": 0.0,
                 "pid_derivative": 0.0,
                 "duty_cycle": 0.0,
+                "current": 21.0,
             },
         },
     }
@@ -1028,6 +1043,7 @@ async def test_supply_target_temp_preserved_during_initializing(
                 "pid_integral": 0.0,
                 "pid_derivative": 0.0,
                 "duty_cycle": 0.0,
+                "current": 21.0,
             },
         },
     }
@@ -1081,6 +1097,7 @@ async def test_valve_actions_execute_after_initialization(
                 "pid_integral": 50.0,
                 "pid_derivative": 0.0,
                 "duty_cycle": 100.0,
+                "current": 20.0,
                 "setpoint": 22.0,
                 "enabled": True,
             },
@@ -1163,6 +1180,7 @@ async def test_crash_recovery_stale_zone_in_stored_state(
                 "pid_integral": 20.0,
                 "pid_derivative": 0.0,
                 "duty_cycle": 30.0,
+                "current": 20.5,
                 "setpoint": 21.0,
                 "enabled": True,
             },
@@ -1172,6 +1190,7 @@ async def test_crash_recovery_stale_zone_in_stored_state(
                 "pid_integral": 50.0,
                 "pid_derivative": 0.0,
                 "duty_cycle": 100.0,
+                "current": 21.0,
                 "setpoint": 22.0,
                 "enabled": True,
             },

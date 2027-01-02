@@ -144,6 +144,7 @@ async def test_config_update_parameter_change_in_place(
     zone_runtime.state.setpoint = 22.0
     zone_runtime.pid.set_state(
         PIDState(
+            current=22.5,
             error=-1.5,
             proportional=15.0,
             integral=10.0,

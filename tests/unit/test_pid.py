@@ -125,6 +125,7 @@ class TestPIDController:
 
         # Set full state directly
         state = PIDState(
+            current=20.0,
             error=2.0,
             proportional=100.0,
             integral=50.0,
@@ -260,7 +261,12 @@ class TestPIDState:
     def test_state_is_frozen(self) -> None:
         """Test that PIDState is immutable (frozen)."""
         state = PIDState(
-            error=1.0, proportional=50.0, integral=10.0, derivative=0.0, duty_cycle=60.0
+            current=20.0,
+            error=1.0,
+            proportional=50.0,
+            integral=10.0,
+            derivative=0.0,
+            duty_cycle=60.0,
         )
 
         with pytest.raises(AttributeError):
@@ -269,12 +275,14 @@ class TestPIDState:
     def test_state_fields(self) -> None:
         """Test PIDState with all fields."""
         state = PIDState(
+            current=20.0,
             error=2.0,
             proportional=100.0,
             integral=30.0,
             derivative=0.5,
             duty_cycle=75.0,
         )
+        assert state.current == 20.0
         assert state.error == 2.0
         assert state.proportional == 100.0
         assert state.integral == 30.0
@@ -284,9 +292,19 @@ class TestPIDState:
     def test_state_equality(self) -> None:
         """Test PIDState equality comparison."""
         state1 = PIDState(
-            error=1.0, proportional=50.0, integral=10.0, derivative=0.0, duty_cycle=60.0
+            current=20.0,
+            error=1.0,
+            proportional=50.0,
+            integral=10.0,
+            derivative=0.0,
+            duty_cycle=60.0,
         )
         state2 = PIDState(
-            error=1.0, proportional=50.0, integral=10.0, derivative=0.0, duty_cycle=60.0
+            current=20.0,
+            error=1.0,
+            proportional=50.0,
+            integral=10.0,
+            derivative=0.0,
+            duty_cycle=60.0,
         )
         assert state1 == state2
