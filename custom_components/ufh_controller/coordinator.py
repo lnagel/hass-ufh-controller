@@ -765,9 +765,7 @@ class UFHControllerDataUpdateCoordinator(
 
         runtime.state.temp_unavailable = temp_unavailable
 
-        # Sync valve state from actual HA entity
-        # This ensures we detect when external factors change the valve state
-        # (e.g., user toggle, automation, device reset)
+        # Sync valve state from HA entity to detect external changes
         current_valve_state = self.hass.states.get(runtime.config.valve_switch)
         runtime.state.valve_state = ValveState.from_ha_state(current_valve_state)
 
