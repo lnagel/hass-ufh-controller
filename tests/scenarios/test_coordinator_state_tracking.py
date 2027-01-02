@@ -5,13 +5,14 @@ Verifies that the coordinator properly tracks expected states for entities it
 controls and triggers refreshes when external changes occur.
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant, ServiceCall
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry, async_mock_service
 
 from custom_components.ufh_controller.const import (
     FAIL_SAFE_TIMEOUT,
@@ -251,3 +252,28 @@ async def test_off_mode_skips_heat_request_and_summer_mode(
 
     # OFF mode returns heat_request=None, so no switch calls should be made
     assert switch_calls == []
+
+
+async def test_undelivered_heat_lowers_integral_at_period_end(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A zone told to heat whose valve never opens is back-calculated."""
+    mock_config_entry.add_to_hass(hass)
+    hass.states.async_set("sensor.zone1_temp", "20.0")
+    hass.states.async_set("switch.zone1_valve", "off")
+    async_mock_service(hass, "switch", "turn_on")
+    coordinator = UFHControllerDataUpdateCoordinator(hass, mock_config_entry)
+    runtime = coordinator.controller.get_zone_runtime("zone1")
+
+    freezer.move_to("2026-01-14 02:00:30+00:00")
+    await coordinator.async_refresh()
+
+    assert runtime.pid.state is not None
+    runtime.pid.set_state(replace(runtime.pid.state, integral=30.0))
+    freezer.move_to("2026-01-14 04:00:30+00:00")
+    await coordinator.async_refresh()
+
+    # 30 - 0.00002 * 50 * 7200, plus 0.12 from the refresh itself
+    assert runtime.pid.state.integral == pytest.approx(22.92, abs=0.05)

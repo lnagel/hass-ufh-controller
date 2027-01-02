@@ -259,8 +259,8 @@ class TestBackCalculation:
         # Integral must stabilize
         assert_integral_stable(log, zid, after_hours=24, max_drift=10.0)
 
-        # Near the steady-state duty (3.73%), not the clamp
-        assert_integral_converged(log, zid, max_value=15, after_hours=24)
+        # Averages above 5 without back-calculation
+        assert_integral_converged(log, zid, max_value=4, after_hours=24)
 
     def test_demand_transition_bounded_overshoot(
         self,

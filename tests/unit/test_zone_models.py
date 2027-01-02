@@ -635,10 +635,11 @@ class TestZoneRuntimeBackCalculation:
         assert zone_runtime.pid.state is not None
         assert zone_runtime.pid.state.integral == 30.0  # Unchanged
 
+    @pytest.mark.parametrize("used_duration", [3600.0, 7200.0])
     def test_no_correction_when_fully_delivered(
-        self, zone_runtime: ZoneRuntime
+        self, zone_runtime: ZoneRuntime, used_duration: float
     ) -> None:
-        """No change when used_duration matches commanded duty cycle."""
+        """No change when used_duration matches or exceeds the commanded duty cycle."""
         zone_runtime.pid.set_state(
             PIDState(
                 current=20.0,
@@ -650,8 +651,7 @@ class TestZoneRuntimeBackCalculation:
             )
         )
         zone_runtime.state.last_requested_duration = 3600.0
-        # 50% of 7200 = 3600s delivered exactly
-        zone_runtime.state.used_duration = 3600.0
+        zone_runtime.state.used_duration = used_duration
 
         zone_runtime.apply_period_end_back_calculation(7200)
 

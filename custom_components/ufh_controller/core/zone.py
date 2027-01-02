@@ -380,7 +380,9 @@ class ZoneRuntime:
         """
         if not self.state.enabled or not self._can_integrate():
             return
-        u_actual = (self.state.used_duration / observation_period) * 100
+        # One snapshot of the request cannot prove over-delivery
+        delivered = min(self.state.used_duration, self.state.last_requested_duration)
+        u_actual = (delivered / observation_period) * 100
         u_commanded = (self.state.last_requested_duration / observation_period) * 100
         self.pid.apply_saturation_correction(
             u_actual=u_actual,
