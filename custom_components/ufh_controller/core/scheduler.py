@@ -2,8 +2,8 @@
 Flow-rate-aware zone scheduling for Underfloor Heating Controller.
 
 This module provides post-processing of zone actions to constrain aggregate
-flow rate within configured bounds. It is called in heat mode on the regular
-zone actions, before flush circuits are evaluated.
+flow rate to the configured maximum. It is called in heat mode on the actions
+of all circuits, whatever their reason to open.
 """
 
 from __future__ import annotations
@@ -29,12 +29,33 @@ def aggregate_flow(
     return round(total, 3)
 
 
-def _enforce_max_flow(
-    result: dict[str, ZoneAction],
+def apply_flow_constraint(
+    desired_actions: dict[str, ZoneAction],
     zones: dict[str, ZoneRuntime],
-    max_flow: float,
-) -> None:
-    """Demote TURN_ON candidates that would exceed max aggregate flow (in-place)."""
+    optimal_flow_rate_max: float,
+) -> dict[str, ZoneAction]:
+    """
+    Constrain zone TURN_ON actions to keep aggregate flow within the maximum.
+
+    Zones already ON (STAY_ON) are committed and cannot be preempted.
+    TURN_ON candidates are sorted by remaining quota descending (front-loading:
+    zones needing the most time get priority). Zones without a nominal_flow_rate
+    pass through unconstrained.
+
+    If a single zone's flow exceeds remaining capacity and no other zones are
+    running, it turns on anyway (never starve a zone).
+
+    Args:
+        desired_actions: Zone ID → ZoneAction from evaluate_zone().
+        zones: Zone ID → ZoneRuntime for flow rate and state lookup.
+        optimal_flow_rate_max: Upper bound on aggregate flow (L/min).
+
+    Returns:
+        Updated actions dict with some TURN_ON demoted to STAY_OFF.
+
+    """
+    result = dict(desired_actions)
+
     # Committed flow from zones that are staying on
     any_running = any(action == ZoneAction.STAY_ON for action in result.values())
     committed_flow = 0.0
@@ -57,73 +78,18 @@ def _enforce_max_flow(
         )
         candidates.append((zone_id, remaining_quota, flow_rate))
 
-    if not candidates:
-        return
-
     # Sort by remaining quota descending (front-load high-demand zones)
     candidates.sort(key=lambda c: c[1], reverse=True)
 
     for zone_id, _remaining_quota, flow_rate in candidates:
         # With no other zone running, a single zone is never starved
-        if round(committed_flow + flow_rate, 3) <= max_flow or not any_running:
+        if (
+            round(committed_flow + flow_rate, 3) <= optimal_flow_rate_max
+            or not any_running
+        ):
             committed_flow += flow_rate
             any_running = True
         else:
             result[zone_id] = ZoneAction.STAY_OFF
-
-
-def apply_flow_constraint(
-    desired_actions: dict[str, ZoneAction],
-    zones: dict[str, ZoneRuntime],
-    optimal_flow_rate_min: float | None,
-    optimal_flow_rate_max: float | None,
-) -> dict[str, ZoneAction]:
-    """
-    Constrain zone TURN_ON actions to keep aggregate flow within bounds.
-
-    Max-flow: Zones already ON (STAY_ON) are committed and cannot be preempted.
-    TURN_ON candidates are sorted by remaining quota descending (front-loading:
-    zones needing the most time get priority). Zones without a nominal_flow_rate
-    pass through unconstrained.
-
-    If a single zone's flow exceeds remaining capacity and no other zones are
-    running, it turns on anyway (never starve a zone).
-
-    Min-flow: After max-flow admission, if total prospective flow (STAY_ON +
-    admitted TURN_ON) is below the minimum, all TURN_ON are demoted to STAY_OFF.
-    Opening valves when the boiler won't fire (insufficient flow) is wasteful.
-    If a prospective zone has no nominal_flow_rate the total is unknown, and
-    nothing is demoted.
-
-    Args:
-        desired_actions: Zone ID → ZoneAction from evaluate_zone().
-        zones: Zone ID → ZoneRuntime for flow rate and state lookup.
-        optimal_flow_rate_min: Lower bound on aggregate flow (L/min).
-        optimal_flow_rate_max: Upper bound on aggregate flow (L/min).
-
-    Returns:
-        Updated actions dict with some TURN_ON demoted to STAY_OFF.
-
-    """
-    result = dict(desired_actions)
-
-    if optimal_flow_rate_max is not None:
-        _enforce_max_flow(result, zones, optimal_flow_rate_max)
-
-    # Below the minimum the boiler won't fire, so don't open new zones
-    if optimal_flow_rate_min is not None:
-        total_flow = aggregate_flow(
-            (
-                zid
-                for zid, action in result.items()
-                if action in (ZoneAction.TURN_ON, ZoneAction.STAY_ON)
-            ),
-            zones,
-        )
-        if total_flow is not None and total_flow < optimal_flow_rate_min:
-            result = {
-                zid: (ZoneAction.STAY_OFF if a == ZoneAction.TURN_ON else a)
-                for zid, a in result.items()
-            }
 
     return result

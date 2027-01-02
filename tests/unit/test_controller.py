@@ -1206,44 +1206,69 @@ class TestFlowConstraintFromEvaluate:
         assert actions.valve_actions["living_room"] == ZoneAction.TURN_ON
         assert actions.valve_actions["bedroom"] == ZoneAction.TURN_ON
 
-    def test_min_flow_does_not_hold_back_flush(
+    def test_min_flow_holds_back_heat_not_valves(
+        self, basic_config: ControllerConfig
+    ) -> None:
+        """Test valves open below the minimum while heat is not requested."""
+        controller = HeatingController(
+            self._rated(basic_config, optimal_flow_rate_min=5.0),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
+        )
+        self._want_on(controller, "living_room", 3600.0)
+        self._want_on(controller, "bedroom", 3600.0)
+        controller.get_zone_state("bedroom").valve_state = ValveState.ON
+        setup_zone_historical(controller, "bedroom", valve_position=0.9, window=False)
+
+        actions = controller.evaluate(now=NOW)
+
+        assert actions.valve_actions["living_room"] == ZoneAction.TURN_ON
+        assert actions.valve_actions["bedroom"] == ZoneAction.STAY_ON
+        assert actions.pump_request is True
+        assert actions.heat_request is False
+
+    def test_max_flow_applies_to_flush_circuits(
         self, flush_config: ControllerConfig
     ) -> None:
-        """Test a flush circuit opens after DHW even below the minimum flow."""
+        """Test a flush circuit waits for its own quota when over the maximum."""
         controller = HeatingController(
-            self._rated(flush_config, optimal_flow_rate_min=5.0),
+            self._rated(flush_config, optimal_flow_rate_max=3.0),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
+        )
+        self._want_on(controller, "living_room", 3600.0)
+        self._want_on(controller, "bathroom", 1800.0)
+
+        actions = controller.evaluate(now=NOW)
+
+        assert actions.valve_actions["living_room"] == ZoneAction.TURN_ON
+        assert actions.valve_actions["bathroom"] == ZoneAction.STAY_OFF
+
+    def test_max_flow_applies_during_flush(
+        self, flush_config: ControllerConfig
+    ) -> None:
+        """Test flushing circuits stay within the maximum."""
+        bathroom = flush_config.zones[1]
+        config = replace(
+            flush_config,
+            zones=[*flush_config.zones, replace(bathroom, zone_id="toilet")],
+        )
+        controller = HeatingController(
+            self._rated(config, optimal_flow_rate_max=3.0),
             started_at=NOW,
             status=ControllerStatus.NORMAL,
         )
         controller.state.flush_enabled = True
         controller.state.flush_until = NOW + timedelta(minutes=5)
         self._want_on(controller, "living_room", 0.0)
-        controller.get_zone_state("bathroom").valve_state = ValveState.OFF
+        self._want_on(controller, "bathroom", 0.0)
+        self._want_on(controller, "toilet", 0.0)
 
         actions = controller.evaluate(now=NOW)
 
         assert actions.flush_request is True
         assert actions.valve_actions["bathroom"] == ZoneAction.TURN_ON
-
-    def test_min_flow_deferral_lets_flush_run(
-        self, flush_config: ControllerConfig
-    ) -> None:
-        """Test a regular zone held back by the minimum does not block flush."""
-        controller = HeatingController(
-            self._rated(flush_config, optimal_flow_rate_min=5.0),
-            started_at=NOW,
-            status=ControllerStatus.NORMAL,
-        )
-        controller.state.flush_enabled = True
-        controller.state.flush_until = NOW + timedelta(minutes=5)
-        self._want_on(controller, "living_room", 3600.0)
-        controller.get_zone_state("bathroom").valve_state = ValveState.OFF
-
-        actions = controller.evaluate(now=NOW)
-
-        assert actions.valve_actions["living_room"] == ZoneAction.STAY_OFF
-        assert actions.flush_request is True
-        assert actions.valve_actions["bathroom"] == ZoneAction.TURN_ON
+        assert actions.valve_actions["toilet"] == ZoneAction.STAY_OFF
 
     def test_min_flow_heat_gate_skips_unrated_zones(
         self, basic_config: ControllerConfig

@@ -54,10 +54,10 @@ Coordinator._async_update_data()
     │       ├─► Close all valves and clear requests in fail-safe (except off mode)
     │       ├─► Otherwise evaluate the operation mode; in heat mode:
     │       │       ├─► Evaluate regular zones first
-    │       │       ├─► Apply flow constraint to them (if flow bounds configured)
     │       │       ├─► Compute flush_request
     │       │       ├─► Evaluate flush zones
-    │       │       └─► Aggregate pump_request and heat_request from flowing zones
+    │       │       ├─► Apply flow constraint to all circuits (if maximum flow configured)
+    │       │       └─► Aggregate pump_request and heat_request (if minimum flow met) from flowing zones
     │       ├─► Close valves of zones in fail-safe
     │       ├─► Clear heat_request without pump_request
     │       ├─► Derive summer_mode from mode, heat_request and fail-safe state

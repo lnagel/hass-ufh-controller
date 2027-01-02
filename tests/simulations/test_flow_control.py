@@ -144,12 +144,10 @@ class TestFlowControl:
         ],
     ) -> None:
         """
-        Single high-demand zone deferred by min-flow; heat never fires.
+        Single high-demand zone flows below the minimum; heat never fires.
 
-        With min-flow enforcement in apply_flow_constraint, a single zone
-        wanting TURN_ON (2 L/min < min_flow 4 L/min) gets demoted to
-        STAY_OFF. The valve never opens, so no flow occurs and heat_request
-        stays False.
+        The valve opens and flow is established, but 2 L/min is below the
+        4 L/min minimum, so heat_request stays False.
         """
         # One high-demand zone, four low-demand zones (outdoor >= setpoint)
         specs = _make_flow_specs([0.0, 22.0, 22.0, 22.0, 22.0])
@@ -161,75 +159,16 @@ class TestFlowControl:
 
         log = harness.run(24 * 3600)
 
-        # z0 valve should never be on — deferred by min-flow constraint
+        # z0 should flow on latent heat
         z0_entries = log.zone_entries_after("z0", 1 * 3600)
-        z0_valve_on = [e for e in z0_entries if e.valve_on]
-        assert len(z0_valve_on) == 0, (
-            f"z0 valve was on {len(z0_valve_on)} times — "
-            "min-flow should prevent opening"
-        )
+        assert any(e.flow for e in z0_entries), "z0 should open below the minimum"
 
-        # z0 should never have flow
-        z0_flow = [e for e in z0_entries if e.flow]
-        assert len(z0_flow) == 0, (
-            f"z0 had flow {len(z0_flow)} times — should be deferred"
-        )
-
-        # heat_request should never be True (no zones flowing)
+        # heat_request should never be True (flow below the minimum)
         heat_by_time: dict[float, bool | None] = {}
         for e in log.entries:
             heat_by_time[e.time] = e.heat_request
         heat_true_count = sum(1 for hr in heat_by_time.values() if hr is True)
         assert heat_true_count == 0, (
             f"heat_request was True {heat_true_count} times — "
-            "should never fire with no flow"
-        )
-
-    def test_single_demand_zone_deferred_by_min_flow(
-        self,
-        make_multi_zone_system: Callable[
-            ..., tuple[SimulationHarness, HeatingController, list[str]]
-        ],
-    ) -> None:
-        """
-        Single demanding zone deferred by min-flow: back-calc keeps integral bounded.
-
-        When only 1 zone needs heat (outdoor=19°C, setpoint=21°C) and 4
-        zones are warm (outdoor=22°C), total prospective flow (2 L/min) <
-        min_flow (4 L/min). The TURN_ON is demoted to STAY_OFF by
-        apply_flow_constraint. The valve stays closed, used_duration=0.
-
-        Back-calculation at period end sees u_actual=0 vs u_commanded≈60%
-        and corrects the integral downward (~-14.4 per period), preventing
-        ratcheting to 100.
-
-        Without back-calc the integral would ratchet to the clamp in ~7
-        periods. With it, the integral stays well bounded.
-        """
-        # 1 zone at outdoor=19 (moderate demand), 4 at outdoor=22 (no demand)
-        specs = _make_flow_specs([19.0, 22.0, 22.0, 22.0, 22.0], setpoint=21.0)
-        harness, _controller, _zone_ids = make_multi_zone_system(
-            specs,
-            optimal_flow_rate_min=4.0,
-            optimal_flow_rate_max=6.0,
-        )
-
-        log = harness.run(48 * 3600)
-
-        # Integral stays well below clamp — back-calc prevents ratcheting
-        assert_integral_converged(log, "z0", max_value=20.0, after_hours=24)
-        assert_integral_stable(log, "z0", after_hours=24, max_drift=20.0)
-
-        # Zone temp should be near outdoor (~19°C) — no heat delivered
-        z0_entries = log.zone_entries_after("z0", 24 * 3600)
-        z0_temps = [e.room_temp for e in z0_entries]
-        z0_avg_temp = sum(z0_temps) / len(z0_temps)
-        assert z0_avg_temp < 20.5, (
-            f"Zone should stay near outdoor temp, got avg {z0_avg_temp:.1f}°C"
-        )
-
-        # Zone should never have flow — min-flow enforcement
-        z0_flow = [e for e in z0_entries if e.flow]
-        assert len(z0_flow) == 0, (
-            f"z0 had flow {len(z0_flow)} times — should be deferred"
+            "should never fire below the minimum flow"
         )

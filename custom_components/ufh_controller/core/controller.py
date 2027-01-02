@@ -534,18 +534,6 @@ class HeatingController:
                     runtime.state, self._state, self.config.timing
                 )
 
-        # Keep aggregate flow of regular zones within the configured bounds
-        if (
-            self.config.optimal_flow_rate_max is not None
-            or self.config.optimal_flow_rate_min is not None
-        ):
-            valve_actions = apply_flow_constraint(
-                desired_actions=valve_actions,
-                zones=self._zones,
-                optimal_flow_rate_min=self.config.optimal_flow_rate_min,
-                optimal_flow_rate_max=self.config.optimal_flow_rate_max,
-            )
-
         # Phase 2: Compute flush_request based on regular zone actions
         any_regular_on = any(
             action in {ZoneAction.TURN_ON, ZoneAction.STAY_ON}
@@ -569,6 +557,14 @@ class HeatingController:
                     self.config.timing,
                     flush_request=flush_request,
                 )
+
+        # Keep aggregate flow of all circuits within the configured maximum
+        if self.config.optimal_flow_rate_max is not None:
+            valve_actions = apply_flow_constraint(
+                desired_actions=valve_actions,
+                zones=self._zones,
+                optimal_flow_rate_max=self.config.optimal_flow_rate_max,
+            )
 
         # Pump request: any zone with confirmed flow, unless DHW holds us closed
         pump_request = not self._state.dhw_block and any(

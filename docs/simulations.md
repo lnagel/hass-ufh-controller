@@ -122,8 +122,8 @@ valves are open at a time.
 - **Reach setpoint** — every zone settles within ±1 °C through time-sharing
 - **Integral stays bounded** — deferred zones do not ratchet to the clamp
 - **Fair allocation** — the coldest zone receives the most runtime
-- **Minimum flow** — a single zone below the minimum never opens, and
-  back-calculation keeps its integral bounded
+- **Minimum flow** — a single zone below the minimum opens without requesting
+  heat
 
 ## Running the Tests
 
