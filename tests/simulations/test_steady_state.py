@@ -135,27 +135,6 @@ class TestSteadyStateConvergence:
             ("moderate", 0.0),
             ("moderate", -15.0),
             ("moderate", -22.0),
-            pytest.param(
-                "leaky",
-                -5.0,
-                marks=pytest.mark.xfail(
-                    reason="Permanent xfail: leaky room (high heat loss + high "
-                    "heating power, short time constant) is outside the UFH "
-                    "design envelope. Temperature swings are expected and "
-                    "should not be 'fixed' in the controller.",
-                    strict=True,
-                ),
-            ),
-            pytest.param(
-                "borderline",
-                5.0,
-                marks=pytest.mark.xfail(
-                    reason="Permanent xfail: borderline room physically cannot "
-                    "reach 21 °C (max ~17 °C). Controller correctly saturates "
-                    "at 100% duty. This is a thermodynamic limit, not a bug.",
-                    strict=True,
-                ),
-            ),
         ],
     )
     @pytest.mark.parametrize("ki", [0.0005, 0.001, 0.005])

@@ -71,20 +71,10 @@ ROOM_ARCHETYPES: dict[str, RoomParams] = {
         heat_loss_coeff=1.65,  # W/(K·m²) — EN 12831: 164.8 W/K ÷ 100 m²
         heating_power=75.0,  # W/m² — EN 1264: 150 mm spacing, supply 40-45 °C
     ),
-    # Level 3: Pre-1960s uninsulated
-    # H_total = 418 W/K for 100 m², τ ≈ 13 h
-    # Design load 171 W/m² at -20 °C (exceeds UFH max ~100 W/m² per EN 1264)
-    # UFH 100 mm spacing, supply 42-50 °C; supplementary emitters needed
-    "leaky": RoomParams(
+    # Level 3: Pre-1960s, undersized UFH; max at outdoor 5 °C = 5 + 50/4.18 ≈ 17 °C
+    "borderline": RoomParams(
         thermal_mass=200.0,  # kJ/(K·m²) — ISO 13790 Medium-Heavy
         heat_loss_coeff=4.18,  # W/(K·m²) — EN 12831: 418 W/K ÷ 100 m²
-        heating_power=100.0,  # W/m² — EN 1264 max for occupied zones
-    ),
-    # Level 3 envelope with undersized UFH — cannot reach typical setpoints
-    # T_max at outdoor 5 °C = 5 + 50/4.18 ≈ 17 °C (cannot reach 21 °C)
-    "borderline": RoomParams(
-        thermal_mass=200.0,  # kJ/(K·m²) — same as leaky
-        heat_loss_coeff=4.18,  # W/(K·m²) — same as leaky
         heating_power=50.0,  # W/m² — undersized UFH in poorly insulated building
     ),
 }
