@@ -95,6 +95,7 @@ class ZoneState:
 
     # Valve state
     valve_state: ValveState = ValveState.UNKNOWN
+    valve_unavailable: bool = False
 
     # Historical averages from Recorder queries
     valve_position: float = 0.0
@@ -224,6 +225,7 @@ class ZoneRuntime:
             setpoint=self.state.setpoint,
             current=self.state.current,
             dt=dt,
+            integrate=not self.state.valve_unavailable,
         )
 
     def _should_pause_pid(self, controller_mode: OperationMode) -> bool:

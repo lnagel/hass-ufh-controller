@@ -59,7 +59,9 @@ class PIDController:
         """Return the current PID state."""
         return self._state
 
-    def update(self, setpoint: float, current: float, dt: float) -> PIDState | None:
+    def update(
+        self, setpoint: float, current: float, dt: float, *, integrate: bool = True
+    ) -> PIDState | None:
         """
         Calculate duty cycle from temperature error.
 
@@ -67,6 +69,7 @@ class PIDController:
             setpoint: Target temperature.
             current: Current temperature.
             dt: Time delta in seconds since last update.
+            integrate: Whether the integral term may accumulate.
 
         Returns:
             PIDState with all terms and clamped output (0.0 to 100.0),
@@ -91,7 +94,7 @@ class PIDController:
         saturated = (output > MAX_DUTY and error > 0) or (
             output < MIN_DUTY and error < 0
         )
-        if not saturated:
+        if integrate and not saturated:
             integral += self.ki * error * dt
         integral = max(self.integral_min, min(self.integral_max, integral))
 

@@ -857,6 +857,7 @@ class UFHControllerDataUpdateCoordinator(
             ValveState.UNAVAILABLE,
             ValveState.UNKNOWN,
         )
+        runtime.state.valve_unavailable = valve_unavailable
 
         # Log if valve entity is unavailable or unknown
         if runtime.state.valve_state == ValveState.UNAVAILABLE:
