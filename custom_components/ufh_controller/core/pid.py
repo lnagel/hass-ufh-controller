@@ -85,8 +85,7 @@ class PIDController:
         last_current = self._state.current if self._state else current
         derivative = -self.kd * (current - last_current) / dt
 
-        # Integral term - paused while the output is past a limit and the error
-        # would push it further
+        # Integral term - paused when it would push a saturated output further
         integral = self._state.integral if self._state else 0.0
         output = proportional + integral + derivative
         winding_up = output > OUTPUT_MAX and error > 0
