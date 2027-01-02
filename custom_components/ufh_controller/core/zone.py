@@ -221,12 +221,18 @@ class ZoneRuntime:
             self.state.period_fully_integrated = False
             return
 
+        integrate = self.state.zone_status not in (
+            ZoneStatus.DEGRADED,
+            ZoneStatus.FAIL_SAFE,
+        )
+        if not integrate:
+            self.state.period_fully_integrated = False
+
         self.pid.update(
             setpoint=self.state.setpoint,
             current=self.state.current,
             dt=dt,
-            integrate=self.state.zone_status
-            not in (ZoneStatus.DEGRADED, ZoneStatus.FAIL_SAFE),
+            integrate=integrate,
         )
 
     def _should_pause_pid(self, controller_mode: OperationMode) -> bool:

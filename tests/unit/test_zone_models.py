@@ -9,6 +9,7 @@ from custom_components.ufh_controller.const import (
     OperationMode,
     TimingConfig,
     ValveState,
+    ZoneStatus,
 )
 from custom_components.ufh_controller.core.controller import ControllerState
 from custom_components.ufh_controller.core.pid import PIDController, PIDState
@@ -635,6 +636,7 @@ class TestZoneRuntimeBackCalculation:
             ("window", True, OperationMode.HEAT),  # window open
             ("temp_unavailable", True, OperationMode.HEAT),  # sensor unavailable
             ("current", None, OperationMode.HEAT),  # no temperature yet
+            ("zone_status", ZoneStatus.DEGRADED, OperationMode.HEAT),  # valve fault
             ("enabled", True, OperationMode.FLUSH),  # not heat mode
         ],
     )
