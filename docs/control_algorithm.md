@@ -103,7 +103,7 @@ When [flow scheduling](configuration.md#flow-scheduling) bounds are configured, 
 1. **Maximum:** The flow of zones staying on is committed. Zones about to turn on are sorted by remaining quota, largest first, and admitted while the total stays within `optimal_flow_rate_max`. The rest stay off until a later cycle. When no zone is running, the first candidate is always admitted.
 2. **Minimum:** If the zones staying on and admitted add up to less than `optimal_flow_rate_min`, no valve turns on this cycle.
 
-Zones without a `nominal_flow_rate` are not constrained and do not count toward the maximum. While one would be open the total is unknown, so the minimum does not apply. Flush circuits are not constrained either: they only open while no regular circuit runs, to move the boiler's residual heat.
+Zones without a `nominal_flow_rate` are not constrained and do not count toward the maximum. While one would be open the total is unknown, so the minimum does not apply. Flush circuits are not constrained either, whether they open to move the boiler's residual heat or for their own quota.
 
 A deferred zone still gets its full quota if it can start later in the same period. When it cannot, delivery falls short of the commanded duty cycle and [back-calculation](#pid-controller) corrects the integral at the period boundary.
 

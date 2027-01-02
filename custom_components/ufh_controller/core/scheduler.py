@@ -110,8 +110,7 @@ def apply_flow_constraint(
     if optimal_flow_rate_max is not None:
         _enforce_max_flow(result, zones, optimal_flow_rate_max)
 
-    # Min-flow: if total prospective flow < min, don't open new zones.
-    # Boiler won't fire with insufficient flow — opening valves is wasteful.
+    # Below the minimum the boiler won't fire, so don't open new zones
     if optimal_flow_rate_min is not None:
         total_flow = aggregate_flow(
             (

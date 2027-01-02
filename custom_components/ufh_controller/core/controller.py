@@ -560,7 +560,7 @@ class HeatingController:
             now=now,
         )
 
-        # Phase 3: Evaluate flush zones
+        # Phase 3: Evaluate flush zones with explicit flush_request parameter
         for zone_id, runtime in self._zones.items():
             if runtime.config.circuit_type == CircuitType.FLUSH:
                 valve_actions[zone_id] = evaluate_zone(
@@ -590,8 +590,7 @@ class HeatingController:
             )
         )
 
-        # Flow minimum gating: suppress heat request when aggregate flow is
-        # below the configured minimum (latent heat mode)
+        # Suppress heat request below the minimum flow (latent heat mode)
         if heat_request and self.config.optimal_flow_rate_min is not None:
             total_flow = aggregate_flow(remaining_durations, self._zones)
             if (
