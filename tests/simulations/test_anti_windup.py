@@ -259,8 +259,8 @@ class TestBackCalculation:
         # Integral must stabilize
         assert_integral_stable(log, zid, after_hours=24, max_drift=10.0)
 
-        # Averages above 5 without back-calculation
-        assert_integral_converged(log, zid, max_value=4, after_hours=24)
+        # Averages 20.8 if requests too short to open the valve are corrected
+        assert_stable_temperature(log, zid, 21.0, tolerance=0.1, after_hours=24)
 
     def test_demand_transition_bounded_overshoot(
         self,

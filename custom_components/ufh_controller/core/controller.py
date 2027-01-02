@@ -836,7 +836,9 @@ class HeatingController:
             )
             for runtime in self._zones.values():
                 if back_calculate:
-                    runtime.apply_period_end_back_calculation(timing.observation_period)
+                    runtime.apply_period_end_back_calculation(
+                        timing.observation_period, timing.min_run_time
+                    )
                 runtime.start_period()
             self._state.observed_from_start = (
                 self._state.period_elapsed <= 2 * timing.controller_loop_interval
