@@ -89,6 +89,7 @@ async def test_coordinator_loads_stored_state(
     assert runtime.pid.state.integral == 45.5
     assert runtime.pid.state.derivative == 1.5
     assert runtime.pid.state.duty_cycle == 55.0
+    assert runtime.pid.state.current == 20.8
 
     # Check EMA temperature was restored (value between stored and raw)
     assert runtime.state.current is not None

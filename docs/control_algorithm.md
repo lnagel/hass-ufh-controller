@@ -19,7 +19,7 @@ The PID controller calculates a duty cycle (0-100%) from the temperature error (
 **Calculation:**
 - **Proportional term:** Kp × error (immediate response to temperature deviation)
 - **Integral term:** Ki × accumulated error over time (eliminates steady-state error)
-- **Derivative term:** Kd × rate of error change (damping, typically disabled for slow hydronic systems)
+- **Derivative term:** -Kd × rate of temperature change (damping, typically disabled for slow hydronic systems)
 
 **Anti-windup protection:** The integral term is clamped between configurable limits (default 0-100%) to prevent unbounded accumulation when the system cannot reach setpoint.
 

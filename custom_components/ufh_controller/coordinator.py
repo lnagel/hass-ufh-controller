@@ -495,6 +495,7 @@ class UFHControllerDataUpdateCoordinator(
                 integral=zone_state.get("pid_integral", 0.0),
                 derivative=zone_state.get("pid_derivative", 0.0),
                 duty_cycle=zone_state.get("duty_cycle", 0.0),
+                current=zone_state.get("current"),
             )
             runtime.pid.set_state(pid_state)
 
