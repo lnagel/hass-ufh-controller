@@ -78,15 +78,17 @@ class PIDController:
         # Proportional term
         proportional = self.kp * error
 
-        # Integral term with anti-windup
-        # Use previous integral as the integral accumulator
-        prev_integral = self._state.integral if self._state else 0.0
-        integral = prev_integral + self.ki * error * dt
-        integral = max(self.integral_min, min(self.integral_max, integral))
-
         # Derivative term - use previous temperature from state
         last_current = self._state.current if self._state else current
         derivative = -self.kd * (current - last_current) / dt
+
+        # Integral term, not accumulated while it would push further into saturation
+        integral = self._state.integral if self._state else 0.0
+        output = proportional + integral + derivative
+        excess = output - max(0.0, min(100.0, output))
+        if excess * error <= 0:
+            integral += self.ki * error * dt
+        integral = max(self.integral_min, min(self.integral_max, integral))
 
         # Output clamped to 0-100%
         duty_cycle = max(0.0, min(100.0, proportional + integral + derivative))

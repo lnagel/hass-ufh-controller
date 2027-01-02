@@ -79,6 +79,26 @@ class TestPIDController:
         assert pid.state is not None
         assert pid.state.integral == -50.0
 
+    @pytest.mark.parametrize(
+        ("integral", "current", "expected"),
+        [
+            (30.0, 19.0, 30.0),  # Above 100%, error pushes up: held
+            (30.0, 22.0, 30.0),  # Below 0%, error pushes down: held
+            (170.0, 22.0, 169.94),  # Above 100%, error pushes down: unwinds
+        ],
+    )
+    def test_integral_held_when_saturated(
+        self, integral: float, current: float, expected: float
+    ) -> None:
+        """Test that the integral never pushes the output further into saturation."""
+        pid = PIDController(kp=50.0, ki=0.001, kd=0.0, integral_max=200.0)
+        pid.set_state(PIDState(current, 0.0, 0.0, integral, 0.0, 0.0))
+
+        result = pid.update(setpoint=21.0, current=current, dt=60.0)
+
+        assert result is not None
+        assert result.integral == pytest.approx(expected)
+
     def test_output_clamped_at_zero(self) -> None:
         """Test that output is clamped at 0%."""
         pid = PIDController(kp=50.0, ki=0.0, kd=0.0)

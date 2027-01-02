@@ -278,7 +278,7 @@ The maximum allowed value for the integral term in percentage units. This preven
 **How it works:** The integral is clamped to this maximum, preventing unbounded accumulation when the room can't reach setpoint (e.g., when it's very cold outside or heating capacity is insufficient).
 
 **Examples:**
-- Room stuck at 19°C, setpoint 21°C. Integral keeps accumulating but stops at `integral_max=100%`.
+- Room stuck at 20.9°C, setpoint 21°C. Integral keeps accumulating but never exceeds `integral_max=100%`.
 - When the room finally warms up, the integral doesn't cause massive overshoot because it was limited to 100%.
 
 **Why it matters:** Prevents "integral windup" where prolonged errors cause the integral term to grow excessively, leading to overshoot when conditions change. 100% is a safe limit for most systems.

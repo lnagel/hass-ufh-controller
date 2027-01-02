@@ -413,7 +413,7 @@ class TestPIDIntegrationPause:
         runtime.state.window = False
 
         # PID update SHOULD accumulate integral
-        setup_zone_pid(controller, "living_room", 19.0, 60.0)
+        setup_zone_pid(controller, "living_room", 19.5, 60.0)
         assert runtime.pid.state is not None
         assert runtime.pid.state.integral > initial_integral
 
@@ -505,7 +505,7 @@ class TestPIDIntegrationPause:
 
         # Resume by switching back to heat
         controller.mode = OperationMode.HEAT
-        setup_zone_pid(controller, "living_room", 19.0, 60.0)
+        setup_zone_pid(controller, "living_room", 19.5, 60.0)
         assert runtime.pid.state is not None
         integral_after_resume = runtime.pid.state.integral
 
