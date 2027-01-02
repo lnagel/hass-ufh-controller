@@ -61,10 +61,10 @@ hours of simulated time.
 
 - **Reachable setpoint** — well-insulated room settles within ±0.5 °C of 21 °C
 - **Moderate demand** — higher heat-loss room converges with duty cycle 35–55%
-- **Unreachable setpoint** — borderline room saturates at 100% duty; integral
-  clamps at maximum; temperature reaches the physical limit
-- **Cold start** — starting from 10 °C, the room reaches setpoint *(currently
-  xfail: integral windup causes ~2.7 °C overshoot)*
+- **Unreachable setpoint** — borderline room saturates at 100% duty;
+  temperature reaches the physical limit
+- **Cold start** — starting from 10 °C, the room reaches setpoint
+  without excessive overshoot
 - **Parameter sweep** — convergence verified across 4 archetypes at multiple
   outdoor temperatures × 3 Ki gain values (covering 30–95% duty range)
 - **Heat request stability** — heat request signal does not chatter excessively
@@ -86,10 +86,10 @@ the boundary.
 
 The PID integral term is clamped to [0, 100] to prevent unbounded accumulation.
 
-- **Clamp at maximum** — unreachable setpoint drives integral to exactly 100
+- **Hold while saturated** — unreachable setpoint does not wind up the integral
 - **Clamp at zero** — room above setpoint keeps integral at 0
-- **Recovery from clamp** — after outdoor temperature warms and setpoint drops,
-  integral decreases from the maximum
+- **Recovery from saturation** — after outdoor temperature warms, the room
+  settles at setpoint
 - **Back-calculation stability** — when actual valve delivery differs from PID
   output (under-delivery, over-delivery, sustained mismatch), the integral
   converges without drift
@@ -119,12 +119,11 @@ observation period.
 
 ## Known Limitations (xfail Tests)
 
-Seven tests are marked `xfail(strict=True)` — they pass only by *failing*, which
+Six tests are marked `xfail(strict=True)` — they pass only by *failing*, which
 documents genuine controller limitations without breaking CI.
 
 | Limitation | Affected tests | Root cause |
 |---|---|---|
-| Cold-start overshoot | 1 test | Integral windup during long rise from 10 °C |
 | Leaky room oscillation | 3 tests (one per Ki) | Outside UFH design envelope; high power + fast thermal response |
 | Borderline non-convergence | 3 tests (one per Ki) | Thermodynamic limit, not a bug; correctly saturates |
 
