@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from custom_components.ufh_controller.core.pid import PIDController
-from custom_components.ufh_controller.core.scheduler import apply_flow_constraint
+from custom_components.ufh_controller.core.scheduler import (
+    aggregate_flow,
+    apply_flow_constraint,
+)
 from custom_components.ufh_controller.core.zone import (
     ZoneAction,
     ZoneConfig,
@@ -95,3 +98,13 @@ class TestMaxFlowEnforcement:
 
         assert result["z0"] == ZoneAction.STAY_ON
         assert result["z1"] == ZoneAction.STAY_OFF
+
+
+def test_aggregate_flow_ignores_float_error() -> None:
+    """Flows adding up exactly to a minimum must not total just below it."""
+    zones = {
+        "z0": _make_runtime("z0", nominal_flow_rate=0.7),
+        "z1": _make_runtime("z1", nominal_flow_rate=0.1),
+    }
+
+    assert aggregate_flow(zones, zones) == 0.8
