@@ -36,15 +36,15 @@ Coordinator._async_update_data()
     ├─► For each zone:
     │       ├─► Read raw temperature from HA
     │       ├─► zone.update_temperature(raw_temp, dt)
+    │       ├─► Sync valve state from HA entity
+    │       ├─► zone.update_failure_state(now, temp_unavail, valve_unavail)
     │       ├─► zone.update_pid(dt, mode)
     │       ├─► zone.update_requested_duration(observation_period)
     │       ├─► Query Recorder for valve position and window state
     │       ├─► zone.update_historical(valve_position, window)
     │       ├─► zone.update_supply_coefficient(supply_temp, supply_target_temp)
     │       ├─► zone.update_heat_state()
-    │       ├─► zone.update_used_duration(dt)
-    │       ├─► Sync valve state from HA entity
-    │       └─► zone.update_failure_state(now, temp_unavail, valve_unavail)
+    │       └─► zone.update_used_duration(dt)
     │
     ├─► controller.update_status(now, has_pending_entities)
     │

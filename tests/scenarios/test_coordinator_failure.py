@@ -182,7 +182,7 @@ class TestCoordinatorUpdateZoneFailure:
         """Test that only the integral is held while the valve is unavailable."""
         mock_config_entry.add_to_hass(hass)
         hass.states.async_set("sensor.zone1_temp", "20.5")
-        hass.states.async_set("switch.zone1_valve", "unavailable")
+        hass.states.async_set("switch.zone1_valve", "off")
 
         coordinator = UFHControllerDataUpdateCoordinator(hass, mock_config_entry)
         runtime = coordinator._controller.get_zone_runtime("zone1")
@@ -200,6 +200,7 @@ class TestCoordinatorUpdateZoneFailure:
             assert initial_state is not None
 
             hass.states.async_set("sensor.zone1_temp", "20.0")
+            hass.states.async_set("switch.zone1_valve", "unavailable")
             await coordinator._update_zone("zone1", now + timedelta(minutes=1), 60.0)
             held_state = runtime.pid.state
             assert held_state is not None
@@ -207,10 +208,7 @@ class TestCoordinatorUpdateZoneFailure:
             assert held_state.duty_cycle > initial_state.duty_cycle
 
             hass.states.async_set("switch.zone1_valve", "off")
-            for minute in (2, 3):
-                await coordinator._update_zone(
-                    "zone1", now + timedelta(minutes=minute), 60.0
-                )
+            await coordinator._update_zone("zone1", now + timedelta(minutes=2), 60.0)
 
         assert runtime.pid.state is not None
         assert runtime.pid.state.integral > held_state.integral
