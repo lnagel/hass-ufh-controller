@@ -26,7 +26,7 @@ def aggregate_flow(
         if flow_rate is None:
             return None
         total += flow_rate
-    return total
+    return round(total, 3)
 
 
 def _enforce_max_flow(
@@ -65,7 +65,7 @@ def _enforce_max_flow(
 
     for zone_id, _remaining_quota, flow_rate in candidates:
         # With no other zone running, a single zone is never starved
-        if committed_flow + flow_rate <= max_flow or not any_running:
+        if round(committed_flow + flow_rate, 3) <= max_flow or not any_running:
             committed_flow += flow_rate
             any_running = True
         else:

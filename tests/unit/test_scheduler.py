@@ -80,6 +80,17 @@ class TestMaxFlowEnforcement:
         assert result["z0"] == ZoneAction.TURN_ON
         assert result["z1"] == ZoneAction.STAY_OFF
 
+    def test_flows_adding_up_to_max_all_admitted(self) -> None:
+        """Float error must not push an exact fit over the maximum."""
+        zones = {f"z{i}": _make_runtime(f"z{i}", nominal_flow_rate=2.1) for i in "012"}
+        actions = dict.fromkeys(zones, ZoneAction.TURN_ON)
+
+        result = apply_flow_constraint(
+            actions, zones, optimal_flow_rate_min=None, optimal_flow_rate_max=6.3
+        )
+
+        assert result == actions
+
     def test_unrated_running_zone_prevents_never_starve(self) -> None:
         """A running zone without flow rate still counts as running."""
         zones = {
@@ -145,6 +156,20 @@ class TestMinFlowEnforcement:
         )
 
         assert result["z1"] == ZoneAction.TURN_ON
+
+    def test_flows_adding_up_to_min_allow_turn_on(self) -> None:
+        """Float error must not leave an exact fit below the minimum."""
+        zones = {
+            "z0": _make_runtime("z0", nominal_flow_rate=0.7),
+            "z1": _make_runtime("z1", nominal_flow_rate=0.1),
+        }
+        actions = dict.fromkeys(zones, ZoneAction.TURN_ON)
+
+        result = apply_flow_constraint(
+            actions, zones, optimal_flow_rate_min=0.8, optimal_flow_rate_max=None
+        )
+
+        assert result == actions
 
     def test_sufficient_flow_allows_turn_on(self) -> None:
         """TURN_ON allowed when total flow meets min threshold."""
