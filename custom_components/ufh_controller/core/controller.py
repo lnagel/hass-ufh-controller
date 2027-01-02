@@ -62,6 +62,7 @@ class ControllerState:
     outdoor_temp: float | None = None
     supply_target_temp: float | None = None
     last_force_update: datetime | None = None
+    observed_from_start: bool = False
 
 
 @dataclass
@@ -804,8 +805,7 @@ class HeatingController:
         This method:
         1. Updates observation_start and period_elapsed
         2. Detects if we've transitioned to a new observation period
-        3. On period transition, applies back-calculation anti-windup and
-           starts the new period in every zone
+        3. Back-calculates and starts the new period for all zones on transition
         4. Updates last_force_update timestamp
 
         Args:
@@ -829,12 +829,18 @@ class HeatingController:
         )
 
         if new_period:
-            from_start = (
-                self._state.period_elapsed <= 2 * timing.controller_loop_interval
+            # Only a fully observed heating period has comparable delivery
+            back_calculate = (
+                self._state.observed_from_start
+                and self._state.mode == OperationMode.HEAT
             )
             for runtime in self._zones.values():
-                runtime.apply_period_end_back_calculation(timing.observation_period)
-                runtime.start_period(from_start=from_start)
+                if back_calculate:
+                    runtime.apply_period_end_back_calculation(timing.observation_period)
+                runtime.start_period()
+            self._state.observed_from_start = (
+                self._state.period_elapsed <= 2 * timing.controller_loop_interval
+            )
             self._state.last_force_update = now
 
         return new_period

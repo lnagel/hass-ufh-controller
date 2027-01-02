@@ -1342,12 +1342,18 @@ class TestHandleObservationPeriodTransition:
             assert rt.state.used_duration == 0.0
             # Convergence point re-marked at new period start
             assert rt.state.last_requested_duration == pytest.approx(3600.0)
-            assert rt.state.period_fully_integrated is True
 
-    def test_partial_period_skips_back_calculation(
-        self, basic_config: ControllerConfig
+    @pytest.mark.parametrize(
+        ("first_seen", "mode"),
+        [
+            (timedelta(hours=1), OperationMode.HEAT),
+            (timedelta(0), OperationMode.FLUSH),
+        ],
+    )
+    def test_partial_or_unheated_period_skips_back_calculation(
+        self, basic_config: ControllerConfig, first_seen: timedelta, mode: OperationMode
     ) -> None:
-        """A period entered mid-way, e.g. at startup, is not corrected at its end."""
+        """No correction for a period entered mid-way or ending outside heat mode."""
         controller = HeatingController(basic_config, started_at=NOW)
         for zone_id in controller.zone_ids:
             rt = controller.get_zone_runtime(zone_id)
@@ -1363,11 +1369,10 @@ class TestHandleObservationPeriodTransition:
             )
             rt.update_requested_duration(7200)
 
-        # Startup half-way through the period
-        controller.handle_observation_period_transition(NOW + timedelta(hours=1))
+        controller.mode = mode
+        controller.handle_observation_period_transition(NOW + first_seen)
         for zone_id in controller.zone_ids:
             rt = controller.get_zone_runtime(zone_id)
-            assert rt.state.period_fully_integrated is False
             rt.state.used_duration = 360.0
 
         controller.handle_observation_period_transition(NOW + timedelta(hours=2))
@@ -1377,8 +1382,6 @@ class TestHandleObservationPeriodTransition:
             assert rt.pid.state is not None
             assert rt.pid.state.integral == 30.0  # Unchanged
             assert rt.state.used_duration == 0.0
-            # The new period is entered at its boundary
-            assert rt.state.period_fully_integrated is True
 
 
 class TestMarkValveConvergencePoints:

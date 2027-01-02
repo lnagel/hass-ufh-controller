@@ -633,7 +633,6 @@ class UFHControllerDataUpdateCoordinator(
         self._controller.state.pump_request = actions.pump_request
         self._controller.state.heat_request = actions.heat_request
 
-        # Mark convergence points for back-calculation anti-windup
         self._controller.mark_valve_convergence_points(actions.valve_actions)
 
         await self._execute_valve_actions(

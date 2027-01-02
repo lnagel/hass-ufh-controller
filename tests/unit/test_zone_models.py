@@ -515,17 +515,15 @@ class TestZoneRuntimeUsedDuration:
         # 100 + 60 * 0.5 = 130
         assert zone_runtime.state.used_duration == 130.0
 
-    @pytest.mark.parametrize("from_start", [True, False])
-    def test_start_period(self, zone_runtime: ZoneRuntime, from_start: bool) -> None:
+    def test_start_period(self, zone_runtime: ZoneRuntime) -> None:
         """Starting a period resets used_duration and marks a convergence point."""
         zone_runtime.state.used_duration = 5000.0
         zone_runtime.state.requested_duration = 1800.0
 
-        zone_runtime.start_period(from_start=from_start)
+        zone_runtime.start_period()
 
         assert zone_runtime.state.used_duration == 0.0
         assert zone_runtime.state.last_requested_duration == 1800.0
-        assert zone_runtime.state.period_fully_integrated is from_start
 
 
 class TestZoneRuntimeRequestedDuration:
@@ -594,7 +592,6 @@ class TestZoneRuntimeBackCalculation:
             )
         )
         # Convergence point recorded with 50% requested (3600s / 7200s)
-        zone_runtime.state.period_fully_integrated = True
         zone_runtime.state.last_requested_duration = 3600.0
         # Zone only delivered 360s out of 7200s = 5% actual
         zone_runtime.state.used_duration = 360.0
@@ -607,10 +604,19 @@ class TestZoneRuntimeBackCalculation:
         assert zone_runtime.pid.state is not None
         assert zone_runtime.pid.state.integral == pytest.approx(23.52)
 
-    def test_no_correction_when_period_not_fully_integrated(
-        self, zone_runtime: ZoneRuntime
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("enabled", False),
+            ("zone_status", ZoneStatus.DEGRADED),
+            ("zone_status", ZoneStatus.FAIL_SAFE),
+        ],
+    )
+    def test_no_correction_when_disabled_or_faulty(
+        self, zone_runtime: ZoneRuntime, field: str, value: object
     ) -> None:
-        """Skipped when the PID did not integrate throughout the period."""
+        """Skipped while the zone is disabled or faulty."""
+        setattr(zone_runtime.state, field, value)
         zone_runtime.pid.set_state(
             PIDState(
                 current=20.0,
@@ -628,44 +634,6 @@ class TestZoneRuntimeBackCalculation:
 
         assert zone_runtime.pid.state is not None
         assert zone_runtime.pid.state.integral == 30.0  # Unchanged
-
-    @pytest.mark.parametrize(
-        ("field", "value", "mode"),
-        [
-            ("enabled", False, OperationMode.HEAT),  # zone disabled
-            ("window", True, OperationMode.HEAT),  # window open
-            ("temp_unavailable", True, OperationMode.HEAT),  # sensor unavailable
-            ("current", None, OperationMode.HEAT),  # no temperature yet
-            ("zone_status", ZoneStatus.DEGRADED, OperationMode.HEAT),  # valve fault
-            ("enabled", True, OperationMode.FLUSH),  # not heat mode
-        ],
-    )
-    def test_paused_pid_disqualifies_period(
-        self,
-        zone_runtime: ZoneRuntime,
-        field: str,
-        value: object,
-        mode: OperationMode,
-    ) -> None:
-        """A single paused PID update disqualifies the period."""
-        zone_runtime.state.current = 20.0
-        zone_runtime.state.period_fully_integrated = True
-        setattr(zone_runtime.state, field, value)
-
-        zone_runtime.update_pid(60.0, mode)
-
-        assert zone_runtime.state.period_fully_integrated is False
-
-    def test_integrating_pid_keeps_period_qualified(
-        self, zone_runtime: ZoneRuntime
-    ) -> None:
-        """An integrating PID update leaves the period qualified."""
-        zone_runtime.state.current = 20.0
-        zone_runtime.state.period_fully_integrated = True
-
-        zone_runtime.update_pid(60.0, OperationMode.HEAT)
-
-        assert zone_runtime.state.period_fully_integrated is True
 
     def test_no_correction_when_fully_delivered(
         self, zone_runtime: ZoneRuntime
@@ -681,7 +649,6 @@ class TestZoneRuntimeBackCalculation:
                 duty_cycle=50.0,
             )
         )
-        zone_runtime.state.period_fully_integrated = True
         zone_runtime.state.last_requested_duration = 3600.0
         # 50% of 7200 = 3600s delivered exactly
         zone_runtime.state.used_duration = 3600.0
@@ -694,7 +661,6 @@ class TestZoneRuntimeBackCalculation:
     def test_no_correction_no_pid_state(self, zone_runtime: ZoneRuntime) -> None:
         """No crash when PID state is None."""
         assert zone_runtime.pid.state is None
-        zone_runtime.state.period_fully_integrated = True
         zone_runtime.state.last_requested_duration = 3600.0
         zone_runtime.state.used_duration = 360.0
 
@@ -723,7 +689,6 @@ class TestZoneRuntimeBackCalculation:
             )
         )
         # Convergence point: 15% requested = 1080s / 7200s
-        zone_runtime.state.period_fully_integrated = True
         zone_runtime.state.last_requested_duration = 1080.0
         # Valve ran for 900s / 7200s = 12.5% actual
         zone_runtime.state.used_duration = 900.0

@@ -221,8 +221,7 @@ class TestBackCalculation:
         # Integral should converge to a steady value, not keep drifting
         assert_integral_stable(log, zid, after_hours=24, max_drift=5.0)
 
-        # Integral should stay in the same order of magnitude as the
-        # steady-state duty (~2.5%), not climb toward the 100 clamp.
+        # Near the steady-state duty (~2.5%), not the clamp
         assert_integral_converged(log, zid, max_value=15, after_hours=24)
 
     def test_low_kp_integral_converges(
@@ -260,8 +259,7 @@ class TestBackCalculation:
         # Integral must stabilize
         assert_integral_stable(log, zid, after_hours=24, max_drift=10.0)
 
-        # Integral should stay well below the clamp — in the same
-        # ballpark as the theoretical duty (3.73%), not at 100.
+        # Near the steady-state duty (3.73%), not the clamp
         assert_integral_converged(log, zid, max_value=15, after_hours=24)
 
     def test_demand_transition_bounded_overshoot(

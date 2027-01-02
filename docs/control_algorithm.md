@@ -23,7 +23,7 @@ The PID controller calculates a duty cycle (0-100%) from the temperature error (
 
 **Anti-windup protection:** The integral term is clamped between configurable limits (default 0-100%) to prevent unbounded accumulation when the system cannot reach setpoint. It also stops accumulating while the output is saturated and the error would push it further past the limit.
 
-**Back-calculation anti-windup:** At each observation period boundary, the controller compares actual delivery (`used_duration`) against the commanded output recorded at the last convergence point. Convergence points are bumped forward at valve open, valve close, and period start — tracking *when* the last decision was made and *what was requested* at that point. If delivery differs from the command — typically less, because the duty cycle was too small for the minimum run time — a correction is applied: `integral += Kt × (u_actual − u_commanded) × period`, where `Kt = Ki/Kp`. Delivery is `used_duration`, so it is weighted by the supply coefficient when a supply sensor is configured, and over-delivery pushes the integral up. This gradually adjusts the integral to reflect what was actually delivered, preventing excessive overshoot when demand later increases above the delivery threshold. A period is only corrected if the PID integrated throughout it: not after a startup or restart in the middle of the period, and not if integration was paused at any point in it.
+**Back-calculation anti-windup:** At each observation period boundary, the controller compares actual delivery (`used_duration`) against the commanded output recorded at the last convergence point. Convergence points are bumped forward at valve open, valve close, and period start — tracking *when* the last decision was made and *what was requested* at that point. If delivery differs from the command — typically less, because the duty cycle was too small for the minimum run time — a correction is applied: `integral += Kt × (u_actual − u_commanded) × period`, where `Kt = Ki/Kp`. Delivery is `used_duration`, so it is weighted by the supply coefficient when a supply sensor is configured, and over-delivery pushes the integral up. This gradually adjusts the integral to reflect what was actually delivered, preventing excessive overshoot when demand later increases above the delivery threshold. The correction is skipped if the period was not observed from its start (startup or restart in the middle of it), or if at its end the controller is not in `heat` mode, the zone is disabled, or its valve or temperature sensor is unavailable.
 
 **Output clamping:** The final duty cycle is clamped to 0-100%.
 
@@ -41,7 +41,6 @@ To prevent integral windup during periods when heating is blocked or irrelevant,
 When paused:
 - The integral term is frozen at its current value
 - The duty cycle is maintained at its last calculated value
-- The current period is not back-calculated at its end
 
 This prevents the common problem of integral windup where the integral term accumulates while the room temperature is unstable after a window opening, which would cause overshoot when normal control resumes.
 
