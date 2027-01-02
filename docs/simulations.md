@@ -88,6 +88,8 @@ The PID integral term is clamped to [0, 100] to prevent unbounded accumulation.
 
 - **Hold while saturated** — unreachable setpoint does not wind up the integral
 - **Clamp at zero** — room above setpoint keeps integral at 0
+- **Recovery from saturation** — after outdoor temperature warms, the room
+  settles at setpoint
 - **Back-calculation stability** — when actual valve delivery differs from PID
   output (under-delivery, over-delivery, sustained mismatch), the integral
   converges without drift

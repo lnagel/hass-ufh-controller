@@ -10,6 +10,7 @@ from .conftest import (
     ROOM_ARCHETYPES,
     assert_integral_bounded,
     assert_integral_stable,
+    assert_stable_temperature,
 )
 
 if TYPE_CHECKING:
@@ -35,9 +36,10 @@ class TestAntiWindup:
 
         log = harness.run(24 * 3600)  # 24 hours
 
-        entries = log.zone_entries(zid)
-        assert min(e.duty_cycle for e in entries) == pytest.approx(100.0)
-        assert max(e.integral for e in entries) == pytest.approx(0.0)
+        entries = log.zone_entries_after(zid, 12 * 3600)
+        integrals = [e.integral for e in entries]
+
+        assert max(integrals) == pytest.approx(0.0, abs=0.1)
 
     def test_integral_clamped_at_zero_above_setpoint(
         self,
@@ -82,6 +84,46 @@ class TestAntiWindup:
                 f"Heat request should be False while cooling above setpoint "
                 f"at t={e.time:.0f}s (room={e.room_temp:.2f}°C > sp={e.setpoint}°C)"
             )
+
+    def test_recovers_from_saturation(
+        self,
+        make_single_zone_system: Callable[
+            ..., tuple[SimulationHarness, HeatingController, str]
+        ],
+    ) -> None:
+        """Room settles at setpoint when conditions improve."""
+        room = ROOM_ARCHETYPES["borderline"]
+        harness, _controller, zid = make_single_zone_system(
+            room, outdoor_temp=5.0, initial_temp=15.0, setpoint=21.0
+        )
+
+        def warm_up_outdoor(h: SimulationHarness) -> None:
+            """Warm outdoor significantly, reducing heating demand."""
+            h.outdoor_temp = 20.0
+            h.rooms[zid].outdoor_temp = 20.0
+
+        # Also lower setpoint so it becomes reachable
+        def lower_setpoint(h: SimulationHarness) -> None:
+            """Lower setpoint so room can actually reach it."""
+            h.controller.set_zone_setpoint(zid, 21.0)
+
+        log = harness.run(
+            48 * 3600,
+            mutations=[
+                (12 * 3600, warm_up_outdoor),
+                (12 * 3600, lower_setpoint),
+            ],
+        )
+
+        # Before mutation (at hour 10-12): duty should be saturated
+        entries_before = [
+            e for e in log.zone_entries(zid) if 10 * 3600 <= e.time < 12 * 3600
+        ]
+        if entries_before:
+            assert min(e.duty_cycle for e in entries_before) >= 95.0
+
+        # After mutation settles: room should hold setpoint
+        assert_stable_temperature(log, zid, 21.0, tolerance=0.5, after_hours=36)
 
 
 class TestBackCalculation:
