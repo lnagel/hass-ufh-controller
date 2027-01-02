@@ -596,7 +596,7 @@ class TestZoneRuntimeBackCalculation:
         # Zone only delivered 360s out of 7200s = 5% actual
         zone_runtime.state.used_duration = 360.0
 
-        zone_runtime.apply_period_end_back_calculation(7200)
+        zone_runtime.apply_period_end_back_calculation(7200, 540)
 
         # Kt = 0.001/50 = 0.00002
         # correction = 0.00002 * (5 - 50) * 7200 = -6.48
@@ -610,13 +610,13 @@ class TestZoneRuntimeBackCalculation:
             ("enabled", False),
             ("zone_status", ZoneStatus.DEGRADED),
             ("zone_status", ZoneStatus.FAIL_SAFE),
+            ("last_requested_duration", 539.0),
         ],
     )
-    def test_no_correction_when_disabled_or_faulty(
+    def test_no_correction_when_skipped(
         self, zone_runtime: ZoneRuntime, field: str, value: object
     ) -> None:
-        """Skipped while the zone is disabled or faulty."""
-        setattr(zone_runtime.state, field, value)
+        """Skipped if disabled, faulty or the request could not open the valve."""
         zone_runtime.pid.set_state(
             PIDState(
                 current=20.0,
@@ -629,8 +629,9 @@ class TestZoneRuntimeBackCalculation:
         )
         zone_runtime.state.last_requested_duration = 3600.0
         zone_runtime.state.used_duration = 360.0
+        setattr(zone_runtime.state, field, value)
 
-        zone_runtime.apply_period_end_back_calculation(7200)
+        zone_runtime.apply_period_end_back_calculation(7200, 540)
 
         assert zone_runtime.pid.state is not None
         assert zone_runtime.pid.state.integral == 30.0  # Unchanged
@@ -653,7 +654,7 @@ class TestZoneRuntimeBackCalculation:
         zone_runtime.state.last_requested_duration = 3600.0
         zone_runtime.state.used_duration = used_duration
 
-        zone_runtime.apply_period_end_back_calculation(7200)
+        zone_runtime.apply_period_end_back_calculation(7200, 540)
 
         assert zone_runtime.pid.state is not None
         assert zone_runtime.pid.state.integral == 30.0  # Unchanged
@@ -664,7 +665,7 @@ class TestZoneRuntimeBackCalculation:
         zone_runtime.state.last_requested_duration = 3600.0
         zone_runtime.state.used_duration = 360.0
 
-        zone_runtime.apply_period_end_back_calculation(7200)
+        zone_runtime.apply_period_end_back_calculation(7200, 540)
 
         assert zone_runtime.pid.state is None
 
@@ -693,7 +694,7 @@ class TestZoneRuntimeBackCalculation:
         # Valve ran for 900s / 7200s = 12.5% actual
         zone_runtime.state.used_duration = 900.0
 
-        zone_runtime.apply_period_end_back_calculation(7200)
+        zone_runtime.apply_period_end_back_calculation(7200, 540)
 
         # Kt = 0.001/50 = 0.00002
         # correction = 0.00002 * (12.5 - 15) * 7200 = 0.00002 * -2.5 * 7200 = -0.36

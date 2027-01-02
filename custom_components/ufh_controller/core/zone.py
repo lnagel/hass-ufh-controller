@@ -364,7 +364,9 @@ class ZoneRuntime:
             # Fallback: simple accumulation
             self.state.used_duration += dt
 
-    def apply_period_end_back_calculation(self, observation_period: int) -> None:
+    def apply_period_end_back_calculation(
+        self, observation_period: int, min_run_time: int
+    ) -> None:
         """
         Apply back-calculation anti-windup at observation period boundary.
 
@@ -372,13 +374,16 @@ class ZoneRuntime:
         derived from the last convergence point (last_requested_duration)
         and corrects the integral term to prevent windup when the valve
         couldn't deliver the commanded output. Skipped while the zone is
-        disabled or faulty.
+        disabled or faulty, or if the request was too short to open the valve.
 
         Args:
             observation_period: Full observation period in seconds.
+            min_run_time: Shortest run the valve opens for in seconds.
 
         """
         if not self.state.enabled or not self._can_integrate():
+            return
+        if self.state.last_requested_duration < min_run_time:
             return
         # One snapshot of the request cannot prove over-delivery
         delivered = min(self.state.used_duration, self.state.last_requested_duration)
