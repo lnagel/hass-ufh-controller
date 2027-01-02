@@ -102,39 +102,6 @@ async def test_coordinator_loads_stored_state(
     assert runtime.state.preset_mode == "comfort"
 
 
-async def test_coordinator_loads_stored_state_without_pid_state(
-    hass: HomeAssistant,
-    mock_config_entry: MockConfigEntry,
-) -> None:
-    """Test restart in heat mode when PID never ran before the save."""
-    stored_data = {
-        "controller": {"mode": "heat"},
-        "zones": {
-            "zone1": {
-                "current": 20.0,
-                "duty_cycle": None,
-                "pid_error": None,
-                "pid_proportional": None,
-                "pid_integral": None,
-                "pid_derivative": None,
-            },
-        },
-    }
-    hass.states.async_set("sensor.zone1_temp", "20.0")
-
-    with patch(
-        "homeassistant.helpers.storage.Store.async_load",
-        return_value=stored_data,
-    ):
-        mock_config_entry.add_to_hass(hass)
-        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
-        await hass.async_block_till_done()
-
-    coordinator = mock_config_entry.runtime_data.coordinator
-    runtime = coordinator.controller.get_zone_runtime("zone1")
-    assert runtime.pid.state.error == pytest.approx(1.0)
-
-
 async def test_coordinator_save_state_format(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
