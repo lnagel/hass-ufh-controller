@@ -56,7 +56,8 @@ Coordinator._async_update_data()
     │       │       ├─► Evaluate regular zones first
     │       │       ├─► Compute flush_request
     │       │       ├─► Evaluate flush zones
-    │       │       └─► Aggregate pump_request and heat_request from flowing zones
+    │       │       ├─► Apply flow constraint to all circuits (if maximum flow configured)
+    │       │       └─► Aggregate pump_request and heat_request (if minimum flow met) from flowing zones
     │       ├─► Close valves of zones in fail-safe
     │       ├─► Clear heat_request without pump_request
     │       ├─► Derive summer_mode from mode, heat_request and fail-safe state
@@ -88,14 +89,15 @@ Each layer has one job:
 
 Dependencies flow downward:
 - Coordinator depends on Controller, Zone, HeatingCurve, Recorder (HA-specific)
-- Controller depends on Zone (ZoneRuntime + pure functions), HeatingCurve
+- Controller depends on Zone (ZoneRuntime + pure functions), Scheduler, HeatingCurve
+- Scheduler depends on Zone (pure function over zone actions)
 - Zone depends on PID, EMA (pure utilities)
 - PID, EMA, History, HeatingCurve depend on nothing (stdlib only)
 
 ### 3. Testability
 
 - **PID, EMA, History, HeatingCurve**: Unit testable, no dependencies
-- **Zone (pure functions)**: Unit testable without HA or mocks
+- **Zone (pure functions), Scheduler**: Unit testable without HA or mocks
 - **Controller**: Unit testable without HA or mocks
 - **Coordinator**: Integration testable with mocked HA
 

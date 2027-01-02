@@ -2,6 +2,7 @@
 
 from unittest.mock import patch
 
+from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant.common import MockConfigEntry
@@ -33,6 +34,7 @@ async def test_options_flow_show_menu(
     assert "control_entities" in result["menu_options"]
     assert "timing" in result["menu_options"]
     assert "heat_accounting" in result["menu_options"]
+    assert "flow_scheduling" in result["menu_options"]
 
 
 async def test_options_flow_control_entities_form(
@@ -532,3 +534,121 @@ async def test_options_flow_error_keeps_cleared_entity_cleared(
         if getattr(key, "description", None)
     }
     assert suggested.get("dhw_active_entity") is None
+
+
+def _controller_subentry_data(entry: MockConfigEntry) -> dict:
+    """Return the data of the controller subentry."""
+    for subentry in entry.subentries.values():
+        if subentry.subentry_type == SUBENTRY_TYPE_CONTROLLER:
+            return dict(subentry.data)
+    msg = "No controller subentry"
+    raise AssertionError(msg)
+
+
+async def _configure_flow_scheduling(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    user_input: dict,
+) -> ConfigFlowResult:
+    """Open the flow scheduling step and submit user_input."""
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        user_input={"next_step_id": "flow_scheduling"},
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "flow_scheduling"
+    return await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input=user_input
+    )
+
+
+async def test_options_flow_update_flow_scheduling(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test flow rate bounds are stored next to the timing settings."""
+    mock_config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    timing = _controller_subentry_data(mock_config_entry)["timing"]
+
+    result = await _configure_flow_scheduling(
+        hass,
+        mock_config_entry,
+        {"optimal_flow_rate_min": 4.0, "optimal_flow_rate_max": 6.0},
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    data = _controller_subentry_data(mock_config_entry)
+    assert data["flow_scheduling"] == {
+        "optimal_flow_rate_min": 4.0,
+        "optimal_flow_rate_max": 6.0,
+    }
+    assert data["timing"] == timing
+
+
+async def test_options_flow_clear_flow_scheduling(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test empty flow rate bounds disable flow scheduling."""
+    mock_config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    await _configure_flow_scheduling(
+        hass, mock_config_entry, {"optimal_flow_rate_max": 6.0}
+    )
+
+    result = await _configure_flow_scheduling(hass, mock_config_entry, {})
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert _controller_subentry_data(mock_config_entry)["flow_scheduling"] == {}
+
+
+async def test_options_flow_rejects_flow_rate_min_above_max(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test a minimum above the maximum is rejected and nothing is stored."""
+    mock_config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await _configure_flow_scheduling(
+        hass,
+        mock_config_entry,
+        {"optimal_flow_rate_min": 8.0, "optimal_flow_rate_max": 6.0},
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "flow_rate_min_exceeds_max"}
+    assert "flow_scheduling" not in _controller_subentry_data(mock_config_entry)
+
+
+async def test_options_flow_update_timing_keeps_flow_scheduling(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Test saving timing does not drop the flow rate bounds."""
+    mock_config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    await _configure_flow_scheduling(
+        hass, mock_config_entry, {"optimal_flow_rate_max": 6.0}
+    )
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        user_input={"next_step_id": "timing"},
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        user_input=_controller_subentry_data(mock_config_entry)["timing"],
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert _controller_subentry_data(mock_config_entry)["flow_scheduling"] == {
+        "optimal_flow_rate_max": 6.0
+    }

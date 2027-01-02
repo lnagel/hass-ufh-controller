@@ -52,6 +52,7 @@ Zones are managed as **config subentries**. Users interact with zones through:
 | kp | float | No | PID proportional gain (default: 50.0) |
 | ki | float | No | PID integral gain (default: 0.001) |
 | kd | float | No | PID derivative gain (default: 0.0) |
+| nominal_flow_rate | number (L/min) | No | Flow through the circuit with the valve open, for flow scheduling |
 
 **Reconfiguring a Zone:**
 - Navigate to: Settings → Devices & Services → Devices → [Zone Device] → "Configure" (cogwheel)
@@ -81,6 +82,8 @@ The options flow provides access to **timing parameters** that apply to the enti
 
 These settings are stored in the **controller subentry** data.
 
+The **Flow Scheduling** step sets the optional `optimal_flow_rate_min` and `optimal_flow_rate_max` bounds, stored in the controller subentry under `flow_scheduling`. See [Flow Scheduling](configuration.md#flow-scheduling).
+
 ### Architecture Summary
 
 ```
@@ -92,7 +95,7 @@ These settings are stored in the **controller subentry** data.
 │  ┌──────────────────────────────────────────────────────────┐  │
 │  │  Controller Subentry (auto-created)                      │  │
 │  │  - type: "controller"                                    │  │
-│  │  - data: {timing: {...}}                                 │  │
+│  │  - data: {timing: {...}, flow_scheduling: {...}}         │  │
 │  │  - Entities: mode select, flush enabled switch,          │  │
 │  │    zone sensors, status, pump/heat_request               │  │
 │  └──────────────────────────────────────────────────────────┘  │

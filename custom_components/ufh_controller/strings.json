@@ -29,7 +29,8 @@
         "menu_options": {
           "control_entities": "Control Entities",
           "timing": "Timing Parameters",
-          "heat_accounting": "Heat Accounting"
+          "heat_accounting": "Heat Accounting",
+          "flow_scheduling": "Flow Scheduling"
         }
       },
       "control_entities": {
@@ -83,6 +84,18 @@
           "supply_temp_cold": "Target supply temperature at the cold design point (e.g., 45°C for UFH)."
         }
       },
+      "flow_scheduling": {
+        "title": "Flow Scheduling",
+        "description": "Configure aggregate flow rate bounds for zones with a nominal flow rate. Zones without one are not constrained.",
+        "data": {
+          "optimal_flow_rate_min": "Minimum flow rate",
+          "optimal_flow_rate_max": "Maximum flow rate"
+        },
+        "data_description": {
+          "optimal_flow_rate_min": "Below this aggregate flow the heat request is suppressed, while valves still open (latent heat mode). Leave empty to disable.",
+          "optimal_flow_rate_max": "Valves open by remaining quota while aggregate flow stays at or below this limit. A single zone may always open when no other zone is running. Leave empty to disable."
+        }
+      },
       "zone_entities": {
         "title": "Zone Entities",
         "description": "Configure zone hardware mappings.",
@@ -91,7 +104,11 @@
           "temp_sensor": "Temperature sensor",
           "valve_switch": "Valve switch",
           "circuit_type": "Circuit type",
-          "window_sensors": "Window sensors"
+          "window_sensors": "Window sensors",
+          "nominal_flow_rate": "Nominal flow rate"
+        },
+        "data_description": {
+          "nominal_flow_rate": "Water flow rate when this zone's valve is open (L/min). Used for flow-rate-aware scheduling. Leave empty if unknown."
         }
       },
       "temperature_control": {
@@ -121,7 +138,8 @@
       }
     },
     "error": {
-      "dhw_priority_requires_sensor": "Absolute priority needs a DHW active sensor to detect when charging starts and stops. Without one it would never close any circuit. Configure the sensor, or choose a different priority."
+      "dhw_priority_requires_sensor": "Absolute priority needs a DHW active sensor to detect when charging starts and stops. Without one it would never close any circuit. Configure the sensor, or choose a different priority.",
+      "flow_rate_min_exceeds_max": "The minimum flow rate cannot be above the maximum flow rate."
     }
   },
   "config_subentries": {
@@ -179,7 +197,11 @@
             "temp_ema_time_constant": "Temperature smoothing time constant",
             "kp": "PID proportional gain (Kp)",
             "ki": "PID integral gain (Ki)",
-            "kd": "PID derivative gain (Kd)"
+            "kd": "PID derivative gain (Kd)",
+            "nominal_flow_rate": "Nominal flow rate"
+          },
+          "data_description": {
+            "nominal_flow_rate": "Water flow rate when this zone's valve is open (L/min). Used for flow-rate-aware scheduling. Leave empty if unknown."
           }
         },
         "reconfigure": {
@@ -198,7 +220,11 @@
             "temp_sensor": "Temperature sensor",
             "valve_switch": "Valve switch",
             "circuit_type": "Circuit type",
-            "window_sensors": "Window sensors"
+            "window_sensors": "Window sensors",
+            "nominal_flow_rate": "Nominal flow rate"
+          },
+          "data_description": {
+            "nominal_flow_rate": "Water flow rate when this zone's valve is open (L/min). Used for flow-rate-aware scheduling. Leave empty if unknown."
           }
         },
         "temperature_control": {

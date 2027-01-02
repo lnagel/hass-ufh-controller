@@ -27,6 +27,7 @@ from custom_components.ufh_controller.const import (
 from .heating_curve import HeatingCurveConfig, calculate_supply_target
 from .history import get_observation_start
 from .pid import PIDController
+from .scheduler import aggregate_flow, apply_flow_constraint
 from .zone import (
     CircuitType,
     ZoneAction,
@@ -78,6 +79,8 @@ class ControllerConfig:
     summer_mode_entity: str | None = None
     supply_temp_entity: str | None = None
     outdoor_temp_entity: str | None = None
+    optimal_flow_rate_min: float | None = None
+    optimal_flow_rate_max: float | None = None
     heating_curve: HeatingCurveConfig = field(default_factory=HeatingCurveConfig)
     timing: TimingConfig = field(default_factory=TimingConfig)
     zones: list[ZoneConfig] = field(default_factory=list)
@@ -555,6 +558,14 @@ class HeatingController:
                     flush_request=flush_request,
                 )
 
+        # Keep aggregate flow of all circuits within the configured maximum
+        if self.config.optimal_flow_rate_max is not None:
+            valve_actions = apply_flow_constraint(
+                desired_actions=valve_actions,
+                zones=self._zones,
+                optimal_flow_rate_max=self.config.optimal_flow_rate_max,
+            )
+
         # Pump request: any zone with confirmed flow, unless DHW holds us closed
         pump_request = not self._state.dhw_block and any(
             rt.state.flow for rt in self._zones.values()
@@ -574,6 +585,15 @@ class HeatingController:
                 for rd in remaining_durations.values()
             )
         )
+
+        # Suppress heat request below the minimum flow (latent heat mode)
+        if heat_request and self.config.optimal_flow_rate_min is not None:
+            total_flow = aggregate_flow(remaining_durations, self._zones)
+            if (
+                total_flow is not None
+                and total_flow < self.config.optimal_flow_rate_min
+            ):
+                heat_request = False
 
         return ControllerActions(
             valve_actions=valve_actions,

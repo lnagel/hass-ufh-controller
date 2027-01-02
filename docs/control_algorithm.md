@@ -96,6 +96,16 @@ The zone evaluation follows a priority-based decision tree:
 
 **Note:** Quota is preserved rather than compensated, but not instantly. `used_duration` accrues while `flow` is true, and `flow` is derived from the estimated valve position, which ramps down over `valve_close_time` after the block commands the valve shut. A zone therefore keeps consuming quota for roughly the first 15% of `valve_close_time` (about 30 s at the default 210 s) before flow drops below the 0.85 threshold. That is deliberate: during that window the circuit is receiving cylinder-temperature water, so it is being charged for heat it genuinely got. If DHW spans an observation-period boundary the unused remainder is dropped and back-calculated like any other shortfall.
 
+### Flow Constraint
+
+When `optimal_flow_rate_max` is configured (see [Flow Scheduling](configuration.md#flow-scheduling)), the decisions for all circuits in `heat` mode are post-processed against the zones' `nominal_flow_rate`, whether a circuit opens for its quota or to flush. The constraint only ever turns a `turn on` into `stay off`; it never closes a valve.
+
+The flow of zones staying on is committed. Closed valves about to turn on follow by remaining quota, largest first, and are admitted while the total stays within `optimal_flow_rate_max`. Valves in an unknown or unavailable state are attempted last, with the flow that is left. The rest stay off until a later cycle. When no zone is running, the first candidate is always admitted. Zones without a `nominal_flow_rate` are not constrained and do not count toward the maximum.
+
+The minimum flow never holds back a valve. It only applies to the [heat request](#heat-request-logic).
+
+A deferred zone still gets its full quota if it can start later in the same period. When it cannot, delivery falls short of the commanded duty cycle and [back-calculation](#pid-controller) corrects the integral at the period boundary.
+
 ### Heat Request Logic
 
 The controller computes a single heat request signal from all zones with active flow:
@@ -103,6 +113,7 @@ The controller computes a single heat request signal from all zones with active 
 - Zones in fail-safe never contribute; while their closing valve still reports flow they keep only the pump request on
 - A zone contributes to the heat request when its `remaining_duration` exceeds the `closing_warning_duration` (zone won't close imminently)
 - If any qualifying zone needs heat, the boiler heat request is enabled
+- When `optimal_flow_rate_min` is set, the heat request is suppressed while the `nominal_flow_rate` of the flowing zones, fail-safe zones excluded, adds up to less than the minimum. Valves stay open and the pump keeps running, so latent heat still counts toward the quota. This does not apply while a flowing zone has no `nominal_flow_rate`.
 - While a DHW block is in force both the heat request and the pump request are suppressed outright. Thermal actuators take minutes to close, so a circuit still reports flow immediately after DHW asserts; without this the controller would ask the boiler to fire mid-charge and keep an independent circulation pump pushing cylinder-temperature water through the closing circuit.
 
 ### Boiler Summer Mode Management

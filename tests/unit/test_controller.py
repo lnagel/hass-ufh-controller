@@ -1,5 +1,6 @@
 """Test heating controller core logic."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -726,6 +727,39 @@ class TestRequestFieldsFromEvaluate:
         assert actions.pump_request is True
         assert actions.heat_request is False
 
+    @pytest.mark.parametrize(
+        ("bedroom_status", "expected_heat"),
+        [(ZoneStatus.NORMAL, True), (ZoneStatus.FAIL_SAFE, False)],
+    )
+    def test_heat_mode_min_flow_counts_requesting_zones(
+        self,
+        basic_config: ControllerConfig,
+        bedroom_status: ZoneStatus,
+        expected_heat: bool,
+    ) -> None:
+        """Test a closing fail-safe zone's flow does not count toward the minimum."""
+        config = replace(
+            basic_config,
+            optimal_flow_rate_min=3.0,
+            zones=[replace(zc, nominal_flow_rate=2.0) for zc in basic_config.zones],
+        )
+        controller = HeatingController(
+            config, started_at=NOW, status=ControllerStatus.DEGRADED
+        )
+
+        for zone_id in ("living_room", "bedroom"):
+            setup_zone_pid(controller, zone_id, 20.0, 60.0)
+            setup_zone_historical(controller, zone_id, valve_position=0.9, window=False)
+            runtime = controller.get_zone_runtime(zone_id)
+            runtime.state.valve_state = ValveState.ON
+            runtime.state.requested_duration = 3600.0
+            runtime.state.used_duration = 0.0
+        controller.get_zone_runtime("bedroom").state.zone_status = bedroom_status
+
+        actions = controller.evaluate(now=datetime.now(UTC))
+        assert actions.pump_request is True
+        assert actions.heat_request is expected_heat
+
     def test_heat_mode_without_flow_no_requests(
         self, basic_config: ControllerConfig
     ) -> None:
@@ -1116,6 +1150,147 @@ class TestComputeActionsWithFlushZones:
 
         assert actions.flush_request is True
         assert actions.valve_actions["bathroom"] == ZoneAction.TURN_ON
+
+
+class TestFlowConstraintFromEvaluate:
+    """Test the flow constraint as applied by evaluate()."""
+
+    @staticmethod
+    def _rated(config: ControllerConfig, **bounds: float) -> ControllerConfig:
+        """Return config with every zone at 2 L/min and the given bounds."""
+        return replace(
+            config,
+            zones=[replace(zc, nominal_flow_rate=2.0) for zc in config.zones],
+            **bounds,
+        )
+
+    @staticmethod
+    def _want_on(controller: HeatingController, zone_id: str, quota: float) -> None:
+        """Set a closed zone with the given remaining quota."""
+        setup_zone_pid(controller, zone_id, 20.0, 60.0)
+        runtime = controller.get_zone_runtime(zone_id)
+        runtime.state.valve_state = ValveState.OFF
+        runtime.state.requested_duration = quota
+        runtime.state.used_duration = 0.0
+
+    def test_heat_mode_defers_over_max_flow(
+        self, basic_config: ControllerConfig
+    ) -> None:
+        """Test the zone with less remaining quota waits when over the maximum."""
+        controller = HeatingController(
+            self._rated(basic_config, optimal_flow_rate_max=3.0),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
+        )
+        self._want_on(controller, "living_room", 3600.0)
+        self._want_on(controller, "bedroom", 1800.0)
+
+        actions = controller.evaluate(now=NOW)
+
+        assert actions.valve_actions["living_room"] == ZoneAction.TURN_ON
+        assert actions.valve_actions["bedroom"] == ZoneAction.STAY_OFF
+
+    def test_other_modes_not_constrained(self, basic_config: ControllerConfig) -> None:
+        """Test the flow bounds only apply in heat mode."""
+        controller = HeatingController(
+            self._rated(basic_config, optimal_flow_rate_max=3.0),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
+        )
+        controller.mode = OperationMode.ALL_ON
+        self._want_on(controller, "living_room", 3600.0)
+        self._want_on(controller, "bedroom", 1800.0)
+
+        actions = controller.evaluate(now=NOW)
+
+        assert actions.valve_actions["living_room"] == ZoneAction.TURN_ON
+        assert actions.valve_actions["bedroom"] == ZoneAction.TURN_ON
+
+    def test_min_flow_holds_back_heat_not_valves(
+        self, basic_config: ControllerConfig
+    ) -> None:
+        """Test valves open below the minimum while heat is not requested."""
+        controller = HeatingController(
+            self._rated(basic_config, optimal_flow_rate_min=5.0),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
+        )
+        self._want_on(controller, "living_room", 3600.0)
+        self._want_on(controller, "bedroom", 3600.0)
+        controller.get_zone_state("bedroom").valve_state = ValveState.ON
+        setup_zone_historical(controller, "bedroom", valve_position=0.9, window=False)
+
+        actions = controller.evaluate(now=NOW)
+
+        assert actions.valve_actions["living_room"] == ZoneAction.TURN_ON
+        assert actions.valve_actions["bedroom"] == ZoneAction.STAY_ON
+        assert actions.pump_request is True
+        assert actions.heat_request is False
+
+    def test_max_flow_applies_to_flush_circuits(
+        self, flush_config: ControllerConfig
+    ) -> None:
+        """Test a flush circuit waits for its own quota when over the maximum."""
+        controller = HeatingController(
+            self._rated(flush_config, optimal_flow_rate_max=3.0),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
+        )
+        self._want_on(controller, "living_room", 3600.0)
+        self._want_on(controller, "bathroom", 1800.0)
+
+        actions = controller.evaluate(now=NOW)
+
+        assert actions.valve_actions["living_room"] == ZoneAction.TURN_ON
+        assert actions.valve_actions["bathroom"] == ZoneAction.STAY_OFF
+
+    def test_max_flow_applies_during_flush(
+        self, flush_config: ControllerConfig
+    ) -> None:
+        """Test flushing circuits stay within the maximum."""
+        bathroom = flush_config.zones[1]
+        config = replace(
+            flush_config,
+            zones=[*flush_config.zones, replace(bathroom, zone_id="toilet")],
+        )
+        controller = HeatingController(
+            self._rated(config, optimal_flow_rate_max=3.0),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
+        )
+        controller.state.flush_enabled = True
+        controller.state.flush_until = NOW + timedelta(minutes=5)
+        self._want_on(controller, "living_room", 0.0)
+        self._want_on(controller, "bathroom", 0.0)
+        self._want_on(controller, "toilet", 0.0)
+
+        actions = controller.evaluate(now=NOW)
+
+        assert actions.flush_request is True
+        assert actions.valve_actions["bathroom"] == ZoneAction.TURN_ON
+        assert actions.valve_actions["toilet"] == ZoneAction.STAY_OFF
+
+    def test_min_flow_heat_gate_skips_unrated_zones(
+        self, basic_config: ControllerConfig
+    ) -> None:
+        """Test an unrated flowing zone keeps its heat request under a minimum."""
+        controller = HeatingController(
+            replace(basic_config, optimal_flow_rate_min=3.0),
+            started_at=NOW,
+            status=ControllerStatus.NORMAL,
+        )
+        setup_zone_pid(controller, "living_room", 20.0, 60.0)
+        setup_zone_historical(
+            controller, "living_room", valve_position=0.9, window=False
+        )
+        runtime = controller.get_zone_runtime("living_room")
+        runtime.state.valve_state = ValveState.ON
+        runtime.state.requested_duration = 3600.0
+        runtime.state.used_duration = 0.0
+
+        actions = controller.evaluate(now=NOW)
+
+        assert actions.heat_request is True
 
 
 class TestAnyZoneInFailSafe:

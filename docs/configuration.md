@@ -630,4 +630,41 @@ The target supply temperature at the cold design point. This is the maximum supp
 
 **Example:** With `supply_temp_cold=45.0`, when outdoor temp is at or below `outdoor_temp_cold`, the system expects 45°C supply water.
 
+### Flow Scheduling
+
+Optional bounds on the aggregate flow through the open circuits, applied in `heat` mode. The maximum limits which valves open, the minimum only limits the heat request. With both bounds unset, or no zone flow rates configured, valves are scheduled as without them. See [Flow Constraint](control_algorithm.md#flow-constraint).
+
+#### nominal_flow_rate
+
+**Type:** Number (L/min)
+**Required:** No
+**Range:** 0.1-20.0 L/min
+**Config location:** Zone subentry → `data.nominal_flow_rate`
+
+The water flow through this zone's circuit while its valve is open, as read from the manifold flow meter. Zones without a flow rate are never held back by the maximum and do not count toward it. While one is flowing, the aggregate flow is unknown and the minimum does not apply.
+
+#### optimal_flow_rate_min
+
+**Type:** Number (L/min)
+**Required:** No
+**Range:** 0.1-100.0 L/min
+**Config location:** Controller subentry → `data.flow_scheduling.optimal_flow_rate_min`
+
+The lowest aggregate flow worth heating for, typically the flow the heat source needs at minimum modulation.
+
+**How it works:** While the flowing zones add up to less than this, the heat request is suppressed. Valves still open and the pump moves the remaining heat into the floor.
+
+#### optimal_flow_rate_max
+
+**Type:** Number (L/min)
+**Required:** No
+**Range:** 0.1-100.0 L/min
+**Config location:** Controller subentry → `data.flow_scheduling.optimal_flow_rate_max`
+
+The highest aggregate flow to allow, for example to stay within the heat source's modulation range or the pump's capacity. Must not be below `optimal_flow_rate_min`.
+
+**How it works:** Valves that want to open are admitted by remaining quota, largest first, while the total stays within this limit. The others stay closed and are retried on the next cycle. Circuits already open are never closed to make room, and a single zone may always open when nothing else is running, even if its flow alone exceeds the limit.
+
+**Example:** To allow at most 3 circuits at a time, set every zone's `nominal_flow_rate` to 1 and this to 3.
+
 ---
