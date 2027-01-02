@@ -106,6 +106,7 @@ class ZoneState:
     supply_coefficient: float | None = None
     used_duration: float = 0.0
     requested_duration: float = 0.0
+    last_requested_duration: float = 0.0
 
     # Zone enabled state
     enabled: bool = True
@@ -224,8 +225,14 @@ class ZoneRuntime:
             setpoint=self.state.setpoint,
             current=self.state.current,
             dt=dt,
-            integrate=self.state.zone_status
-            not in (ZoneStatus.DEGRADED, ZoneStatus.FAIL_SAFE),
+            integrate=self._can_integrate(),
+        )
+
+    def _can_integrate(self) -> bool:
+        """Check if the integral may change, in either direction."""
+        return self.state.zone_status not in (
+            ZoneStatus.DEGRADED,
+            ZoneStatus.FAIL_SAFE,
         )
 
     def _should_pause_pid(self, controller_mode: OperationMode) -> bool:
@@ -357,9 +364,40 @@ class ZoneRuntime:
             # Fallback: simple accumulation
             self.state.used_duration += dt
 
-    def reset_used_duration(self) -> None:
-        """Reset used_duration at the start of a new observation period."""
+    def apply_period_end_back_calculation(self, observation_period: int) -> None:
+        """
+        Apply back-calculation anti-windup at observation period boundary.
+
+        Compares actual delivery (used_duration) against the duty cycle
+        derived from the last convergence point (last_requested_duration)
+        and corrects the integral term to prevent windup when the valve
+        couldn't deliver the commanded output. Skipped while the zone is
+        disabled or faulty.
+
+        Args:
+            observation_period: Full observation period in seconds.
+
+        """
+        if not self.state.enabled or not self._can_integrate():
+            return
+        # One snapshot of the request cannot prove over-delivery
+        delivered = min(self.state.used_duration, self.state.last_requested_duration)
+        u_actual = (delivered / observation_period) * 100
+        u_commanded = (self.state.last_requested_duration / observation_period) * 100
+        self.pid.apply_saturation_correction(
+            u_actual=u_actual,
+            u_commanded=u_commanded,
+            dt=float(observation_period),
+        )
+
+    def mark_convergence_point(self) -> None:
+        """Record a PWM convergence point for back-calculation anti-windup."""
+        self.state.last_requested_duration = self.state.requested_duration
+
+    def start_period(self) -> None:
+        """Reset used_duration and mark a convergence point."""
         self.state.used_duration = 0.0
+        self.mark_convergence_point()
 
     def set_setpoint(self, setpoint: float) -> None:
         """

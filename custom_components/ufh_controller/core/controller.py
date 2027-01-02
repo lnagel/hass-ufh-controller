@@ -62,6 +62,7 @@ class ControllerState:
     outdoor_temp: float | None = None
     supply_target_temp: float | None = None
     last_force_update: datetime | None = None
+    observed_from_start: bool = False
 
 
 @dataclass
@@ -658,6 +659,23 @@ class HeatingController:
 
         return actions
 
+    def mark_valve_convergence_points(self, actions: dict[str, ZoneAction]) -> None:
+        """
+        Mark convergence points for zones with valve state transitions.
+
+        Called after evaluate() to record PWM decision points for
+        back-calculation anti-windup. Only TURN_ON and TURN_OFF are
+        meaningful convergence points — STAY_ON/STAY_OFF happen every
+        cycle and would make the reference too fresh.
+
+        Args:
+            actions: Valve actions from evaluate().
+
+        """
+        for zone_id, action in actions.items():
+            if action in (ZoneAction.TURN_ON, ZoneAction.TURN_OFF):
+                self._zones[zone_id].mark_convergence_point()
+
     def get_summer_mode_value(self, *, heat_request: bool) -> SummerMode | None:
         """
         Determine the summer mode value for the boiler.
@@ -787,7 +805,7 @@ class HeatingController:
         This method:
         1. Updates observation_start and period_elapsed
         2. Detects if we've transitioned to a new observation period
-        3. Resets used_duration for all zones on period transition
+        3. Back-calculates and starts the new period for all zones on transition
         4. Updates last_force_update timestamp
 
         Args:
@@ -811,8 +829,18 @@ class HeatingController:
         )
 
         if new_period:
+            # Only a fully observed heating period has comparable delivery
+            back_calculate = (
+                self._state.observed_from_start
+                and self._state.mode == OperationMode.HEAT
+            )
             for runtime in self._zones.values():
-                runtime.reset_used_duration()
+                if back_calculate:
+                    runtime.apply_period_end_back_calculation(timing.observation_period)
+                runtime.start_period()
+            self._state.observed_from_start = (
+                self._state.period_elapsed <= 2 * timing.controller_loop_interval
+            )
             self._state.last_force_update = now
 
         return new_period

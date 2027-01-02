@@ -23,6 +23,8 @@ The PID controller calculates a duty cycle (0-100%) from the temperature error (
 
 **Anti-windup protection:** The integral term is clamped between configurable limits (default 0-100%) to prevent unbounded accumulation when the system cannot reach setpoint. It also stops accumulating while the output is saturated and the error would push it further past the limit.
 
+**Back-calculation anti-windup:** At each observation period boundary, the controller compares actual delivery (`used_duration`) against the commanded output recorded at the last convergence point. Convergence points are bumped forward at valve open, valve close, and period start — tracking *when* the last decision was made and *what was requested* at that point. If less was delivered than commanded — for whatever reason, such as a blocked zone or a duty cycle too small for the minimum run time — a correction is applied: `integral += Kt × (u_actual − u_commanded) × period`, where `Kt = Ki/Kp`. Delivery is `used_duration`, so it is weighted by the supply coefficient when a supply sensor is configured. The correction only ever lowers the integral. This gradually adjusts the integral to reflect what was actually delivered, preventing excessive overshoot when demand later increases above the delivery threshold. The correction is skipped if the period was not observed from its start (startup or restart in the middle of it), or if at its end the controller is not in `heat` mode, the zone is disabled, or its valve or temperature sensor is unavailable.
+
 **Output clamping:** The final duty cycle is clamped to 0-100%.
 
 ### PID Integration Pausing
@@ -37,7 +39,7 @@ To prevent integral windup during periods when heating is blocked or irrelevant,
 | Window open (above threshold) | Heating blocked, would cause integral windup |
 
 When paused:
-- The integral term is frozen at its current value
+- The integral term does not accumulate; only back-calculation can still lower it
 - The duty cycle is maintained at its last calculated value
 
 This prevents the common problem of integral windup where the integral term accumulates while the room temperature is unstable after a window opening, which would cause overshoot when normal control resumes.
@@ -90,9 +92,9 @@ The zone evaluation follows a priority-based decision tree:
 
 **Note:** Window blocking affects PID integration (pausing accumulation), not valve control directly. Valves follow quota-based scheduling regardless of window state. Absolute DHW priority is the one exception that does close valves, since no amount of PID pausing keeps DHW-temperature water out of the floor.
 
-**Note:** PID integration continues normally during a DHW block. The room temperature reading stays valid and the room really is losing heat, so the integral builds and the zone catches up once the block clears.
+**Note:** PID integration continues normally during a DHW block. The room temperature reading stays valid and the room really is losing heat, so demand builds and the zone catches up once the block clears. Heat the block withheld is back-calculated at the end of the period.
 
-**Note:** Quota is preserved rather than compensated, but not instantly. `used_duration` accrues while `flow` is true, and `flow` is derived from the estimated valve position, which ramps down over `valve_close_time` after the block commands the valve shut. A zone therefore keeps consuming quota for roughly the first 15% of `valve_close_time` (about 30 s at the default 210 s) before flow drops below the 0.85 threshold. That is deliberate: during that window the circuit is receiving cylinder-temperature water, so it is being charged for heat it genuinely got. If DHW spans an observation-period boundary the unused remainder is dropped, which the PID integral self-corrects over the next period.
+**Note:** Quota is preserved rather than compensated, but not instantly. `used_duration` accrues while `flow` is true, and `flow` is derived from the estimated valve position, which ramps down over `valve_close_time` after the block commands the valve shut. A zone therefore keeps consuming quota for roughly the first 15% of `valve_close_time` (about 30 s at the default 210 s) before flow drops below the 0.85 threshold. That is deliberate: during that window the circuit is receiving cylinder-temperature water, so it is being charged for heat it genuinely got. If DHW spans an observation-period boundary the unused remainder is dropped and back-calculated like any other shortfall.
 
 ### Heat Request Logic
 

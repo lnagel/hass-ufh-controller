@@ -9,9 +9,10 @@ from custom_components.ufh_controller.const import (
     OperationMode,
     TimingConfig,
     ValveState,
+    ZoneStatus,
 )
 from custom_components.ufh_controller.core.controller import ControllerState
-from custom_components.ufh_controller.core.pid import PIDController
+from custom_components.ufh_controller.core.pid import PIDController, PIDState
 from custom_components.ufh_controller.core.zone import (
     CircuitType,
     ZoneAction,
@@ -514,11 +515,15 @@ class TestZoneRuntimeUsedDuration:
         # 100 + 60 * 0.5 = 130
         assert zone_runtime.state.used_duration == 130.0
 
-    def test_reset_used_duration(self, zone_runtime: ZoneRuntime) -> None:
-        """Reset clears used_duration to zero."""
+    def test_start_period(self, zone_runtime: ZoneRuntime) -> None:
+        """Starting a period resets used_duration and marks a convergence point."""
         zone_runtime.state.used_duration = 5000.0
-        zone_runtime.reset_used_duration()
+        zone_runtime.state.requested_duration = 1800.0
+
+        zone_runtime.start_period()
+
         assert zone_runtime.state.used_duration == 0.0
+        assert zone_runtime.state.last_requested_duration == 1800.0
 
 
 class TestZoneRuntimeRequestedDuration:
@@ -553,3 +558,169 @@ class TestZoneRuntimeRequestedDuration:
         # Don't call update_pid - state is None
         zone_runtime.update_requested_duration(7200)
         assert zone_runtime.state.requested_duration == 0.0
+
+
+class TestZoneRuntimeBackCalculation:
+    """Test apply_period_end_back_calculation method."""
+
+    @pytest.fixture
+    def zone_runtime(self) -> ZoneRuntime:
+        """Create a zone runtime with known PID gains for testing."""
+        config = ZoneConfig(
+            zone_id="test",
+            name="Test Zone",
+            temp_sensor="sensor.test",
+            valve_switch="switch.test",
+            kp=50.0,
+            ki=0.001,
+            kd=0.0,
+        )
+        pid = PIDController(kp=50.0, ki=0.001, kd=0.0)
+        state = ZoneState(zone_id="test")
+        return ZoneRuntime(config=config, pid=pid, state=state)
+
+    def test_correction_applied_at_period_end(self, zone_runtime: ZoneRuntime) -> None:
+        """Integral reduced when used < commanded."""
+        zone_runtime.pid.set_state(
+            PIDState(
+                current=20.0,
+                error=0.5,
+                proportional=25.0,
+                integral=30.0,
+                derivative=0.0,
+                duty_cycle=50.0,
+            )
+        )
+        # Convergence point recorded with 50% requested (3600s / 7200s)
+        zone_runtime.state.last_requested_duration = 3600.0
+        # Zone only delivered 360s out of 7200s = 5% actual
+        zone_runtime.state.used_duration = 360.0
+
+        zone_runtime.apply_period_end_back_calculation(7200)
+
+        # Kt = 0.001/50 = 0.00002
+        # correction = 0.00002 * (5 - 50) * 7200 = -6.48
+        # new_integral = 30 - 6.48 = 23.52
+        assert zone_runtime.pid.state is not None
+        assert zone_runtime.pid.state.integral == pytest.approx(23.52)
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("enabled", False),
+            ("zone_status", ZoneStatus.DEGRADED),
+            ("zone_status", ZoneStatus.FAIL_SAFE),
+        ],
+    )
+    def test_no_correction_when_disabled_or_faulty(
+        self, zone_runtime: ZoneRuntime, field: str, value: object
+    ) -> None:
+        """Skipped while the zone is disabled or faulty."""
+        setattr(zone_runtime.state, field, value)
+        zone_runtime.pid.set_state(
+            PIDState(
+                current=20.0,
+                error=0.5,
+                proportional=25.0,
+                integral=30.0,
+                derivative=0.0,
+                duty_cycle=50.0,
+            )
+        )
+        zone_runtime.state.last_requested_duration = 3600.0
+        zone_runtime.state.used_duration = 360.0
+
+        zone_runtime.apply_period_end_back_calculation(7200)
+
+        assert zone_runtime.pid.state is not None
+        assert zone_runtime.pid.state.integral == 30.0  # Unchanged
+
+    @pytest.mark.parametrize("used_duration", [3600.0, 7200.0])
+    def test_no_correction_when_fully_delivered(
+        self, zone_runtime: ZoneRuntime, used_duration: float
+    ) -> None:
+        """No change when used_duration matches or exceeds the commanded duty cycle."""
+        zone_runtime.pid.set_state(
+            PIDState(
+                current=20.0,
+                error=0.5,
+                proportional=25.0,
+                integral=30.0,
+                derivative=0.0,
+                duty_cycle=50.0,
+            )
+        )
+        zone_runtime.state.last_requested_duration = 3600.0
+        zone_runtime.state.used_duration = used_duration
+
+        zone_runtime.apply_period_end_back_calculation(7200)
+
+        assert zone_runtime.pid.state is not None
+        assert zone_runtime.pid.state.integral == 30.0  # Unchanged
+
+    def test_no_correction_no_pid_state(self, zone_runtime: ZoneRuntime) -> None:
+        """No crash when PID state is None."""
+        assert zone_runtime.pid.state is None
+        zone_runtime.state.last_requested_duration = 3600.0
+        zone_runtime.state.used_duration = 360.0
+
+        zone_runtime.apply_period_end_back_calculation(7200)
+
+        assert zone_runtime.pid.state is None
+
+    def test_uses_convergence_point_not_current_duty_cycle(
+        self, zone_runtime: ZoneRuntime
+    ) -> None:
+        """
+        Correction uses convergence-point snapshot, not drifted end-of-period value.
+
+        Scenario: PI outputs 15% at convergence point, valve runs for 900s
+        (12.5% actual), then room warms and duty cycle drops to 6% by period end.
+        Correction should compare actual (12.5%) vs commanded (15%), not vs 6%.
+        """
+        zone_runtime.pid.set_state(
+            PIDState(
+                current=20.0,
+                error=0.1,
+                proportional=5.0,
+                integral=30.0,
+                derivative=0.0,
+                duty_cycle=6.0,  # End-of-period value (drifted down)
+            )
+        )
+        # Convergence point: 15% requested = 1080s / 7200s
+        zone_runtime.state.last_requested_duration = 1080.0
+        # Valve ran for 900s / 7200s = 12.5% actual
+        zone_runtime.state.used_duration = 900.0
+
+        zone_runtime.apply_period_end_back_calculation(7200)
+
+        # Kt = 0.001/50 = 0.00002
+        # correction = 0.00002 * (12.5 - 15) * 7200 = 0.00002 * -2.5 * 7200 = -0.36
+        # new_integral = 30 - 0.36 = 29.64 (small downward nudge, correct direction)
+        assert zone_runtime.pid.state is not None
+        assert zone_runtime.pid.state.integral == pytest.approx(29.64)
+
+
+class TestZoneRuntimeMarkConvergencePoint:
+    """Test mark_convergence_point method."""
+
+    def test_records_requested_duration(self) -> None:
+        """Convergence point captures requested_duration, later calls overwrite."""
+        config = ZoneConfig(
+            zone_id="test",
+            name="Test Zone",
+            temp_sensor="sensor.test",
+            valve_switch="switch.test",
+        )
+        pid = PIDController(kp=50.0, ki=0.001, kd=0.0)
+        state = ZoneState(zone_id="test")
+        state.requested_duration = 3600.0
+        runtime = ZoneRuntime(config=config, pid=pid, state=state)
+
+        runtime.mark_convergence_point()
+        assert runtime.state.last_requested_duration == 3600.0
+
+        state.requested_duration = 1800.0
+        runtime.mark_convergence_point()
+        assert runtime.state.last_requested_duration == 1800.0
