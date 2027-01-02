@@ -488,8 +488,9 @@ class UFHControllerDataUpdateCoordinator(
         runtime = self._controller.get_zone_runtime(zone_id)
 
         # Restore full PID state if available (only if not yet calculated)
-        if runtime.pid.state is None and "duty_cycle" in zone_state:
+        if runtime.pid.state is None and zone_state.get("duty_cycle") is not None:
             pid_state = PIDState(
+                current=zone_state["current"],
                 error=zone_state.get("pid_error", 0.0),
                 proportional=zone_state.get("pid_proportional", 0.0),
                 integral=zone_state.get("pid_integral", 0.0),

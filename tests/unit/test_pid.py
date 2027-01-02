@@ -99,25 +99,23 @@ class TestPIDController:
         """Test that derivative term responds to rate of change."""
         pid = PIDController(kp=0.0, ki=0.0, kd=10.0)
 
-        # First update sets last_error (via state.error)
+        # First update sets last_current (via state.current)
         result1 = pid.update(setpoint=21.0, current=20.0, dt=60.0)
         assert pid.state is not None
         assert result1 is not None
-        assert pid.state.error == 1.0  # error is stored for next derivative calc
-        # derivative = 10 * (1 - 0) / 60 = 0.167
-        assert result1.derivative == pytest.approx(10.0 / 60.0, rel=0.01)
-        assert result1.duty_cycle == pytest.approx(10.0 / 60.0, rel=0.01)
+        assert pid.state.current == 20.0
+        assert result1.derivative == pytest.approx(0.0)
 
-        # Second update with same error - derivative should be 0
-        result2 = pid.update(setpoint=21.0, current=20.0, dt=60.0)
+        # Second update with only a setpoint change - derivative should be 0
+        result2 = pid.update(setpoint=22.0, current=20.0, dt=60.0)
         assert result2 is not None
         assert result2.derivative == pytest.approx(0.0)
         assert result2.duty_cycle == pytest.approx(0.0)
 
-        # Third update with increasing error
-        result3 = pid.update(setpoint=22.0, current=20.0, dt=60.0)
+        # Third update with falling temperature
+        result3 = pid.update(setpoint=22.0, current=19.0, dt=60.0)
         assert result3 is not None
-        # derivative = 10 * (2 - 1) / 60 = 0.167
+        # derivative = -10 * (19 - 20) / 60 = 0.167
         assert result3.derivative == pytest.approx(10.0 / 60.0, rel=0.01)
         assert result3.duty_cycle == pytest.approx(10.0 / 60.0, rel=0.01)
 
@@ -127,6 +125,7 @@ class TestPIDController:
 
         # Set full state directly
         state = PIDState(
+            current=20.0,
             error=2.0,
             proportional=100.0,
             integral=50.0,
@@ -212,17 +211,17 @@ class TestPIDController:
             kp=10.0, ki=0.1, kd=1.0, integral_min=0.0, integral_max=1000.0
         )
 
-        # First update
+        pid.update(setpoint=21.0, current=21.0, dt=60.0)
         result = pid.update(setpoint=22.0, current=20.0, dt=60.0)
         assert result is not None
         # P = 10 * 2 = 20
         # I = ki * error * dt = 0.1 * 2 * 60 = 12% (stored in % units)
-        # D = 1 * (2 - 0) / 60 = 0.033
+        # D = -1 * (20 - 21) / 60 = 0.017
         assert result.error == 2.0
         assert result.proportional == 20.0
         assert result.integral == pytest.approx(12.0)
-        assert result.derivative == pytest.approx(1.0 * 2.0 / 60.0)
-        expected = 20.0 + 12.0 + (1.0 * 2.0 / 60.0)
+        assert result.derivative == pytest.approx(1.0 / 60.0)
+        expected = 20.0 + 12.0 + (1.0 / 60.0)
         assert result.duty_cycle == pytest.approx(expected, rel=0.01)
 
     def test_ki_change_does_not_affect_accumulated_integral(self) -> None:
@@ -262,7 +261,12 @@ class TestPIDState:
     def test_state_is_frozen(self) -> None:
         """Test that PIDState is immutable (frozen)."""
         state = PIDState(
-            error=1.0, proportional=50.0, integral=10.0, derivative=0.0, duty_cycle=60.0
+            current=20.0,
+            error=1.0,
+            proportional=50.0,
+            integral=10.0,
+            derivative=0.0,
+            duty_cycle=60.0,
         )
 
         with pytest.raises(AttributeError):
@@ -271,12 +275,14 @@ class TestPIDState:
     def test_state_fields(self) -> None:
         """Test PIDState with all fields."""
         state = PIDState(
+            current=20.0,
             error=2.0,
             proportional=100.0,
             integral=30.0,
             derivative=0.5,
             duty_cycle=75.0,
         )
+        assert state.current == 20.0
         assert state.error == 2.0
         assert state.proportional == 100.0
         assert state.integral == 30.0
@@ -286,9 +292,19 @@ class TestPIDState:
     def test_state_equality(self) -> None:
         """Test PIDState equality comparison."""
         state1 = PIDState(
-            error=1.0, proportional=50.0, integral=10.0, derivative=0.0, duty_cycle=60.0
+            current=20.0,
+            error=1.0,
+            proportional=50.0,
+            integral=10.0,
+            derivative=0.0,
+            duty_cycle=60.0,
         )
         state2 = PIDState(
-            error=1.0, proportional=50.0, integral=10.0, derivative=0.0, duty_cycle=60.0
+            current=20.0,
+            error=1.0,
+            proportional=50.0,
+            integral=10.0,
+            derivative=0.0,
+            duty_cycle=60.0,
         )
         assert state1 == state2

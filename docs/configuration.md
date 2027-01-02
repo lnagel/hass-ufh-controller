@@ -239,15 +239,15 @@ The time constant for the Exponential Moving Average (EMA) filter applied to tem
 **Range:** Any positive float (typically 0.0-10.0)
 **Config location:** Zone subentry → `data.pid.kd`
 
-The derivative gain responds to the rate of change of temperature error, providing damping against oscillations.
+The derivative gain responds to the rate of change of the measured temperature, providing damping against oscillations.
 
-**How it works:** The derivative term is calculated as `derivative = kd × (error - last_error) / dt`. If temperature is changing rapidly, the derivative term adjusts the output to slow the approach to setpoint.
+**How it works:** The derivative term is calculated as `derivative = -kd × (current - last_current) / dt`. If temperature is changing rapidly, the derivative term adjusts the output to slow the approach to setpoint.
 
 **Examples:**
-- Error changed from 1.0°C to 0.5°C in 60 seconds, `kd=10`:
-  - `derivative = 10 × (0.5 - 1.0) / 60 = -0.083%` (negative because error is decreasing)
-- Error changed from 0.5°C to 2.0°C in 60 seconds, `kd=10`:
-  - `derivative = 10 × (2.0 - 0.5) / 60 = 0.25%` (positive because error is increasing)
+- Temperature rose from 20.0°C to 20.5°C in 60 seconds, `kd=10`:
+  - `derivative = -10 × (20.5 - 20.0) / 60 = -0.083%` (negative because temperature is rising)
+- Temperature fell from 20.5°C to 19.0°C in 60 seconds, `kd=10`:
+  - `derivative = -10 × (19.0 - 20.5) / 60 = 0.25%` (positive because temperature is falling)
 
 **Why it matters:** Derivative control can reduce overshoot and oscillation in fast-responding systems. However, for slow hydronic systems with time constants of 10–30 hours, derivative action amplifies sensor noise without meaningful predictive benefit. Kd=0 is standard practice for HVAC systems.
 

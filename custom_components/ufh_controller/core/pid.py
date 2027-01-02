@@ -15,9 +15,10 @@ class PIDState:
 
     This frozen dataclass contains both the output values from the last
     update and the internal accumulator state (integral serves as the
-    integral accumulator, error serves as last_error for derivative).
+    integral accumulator, current serves as last_current for derivative).
     """
 
+    current: float
     error: float
     proportional: float
     integral: float
@@ -83,14 +84,15 @@ class PIDController:
         integral = prev_integral + self.ki * error * dt
         integral = max(self.integral_min, min(self.integral_max, integral))
 
-        # Derivative term - use previous error from state
-        last_error = self._state.error if self._state else 0.0
-        derivative = self.kd * (error - last_error) / dt
+        # Derivative term - use previous temperature from state
+        last_current = self._state.current if self._state else current
+        derivative = -self.kd * (current - last_current) / dt
 
         # Output clamped to 0-100%
         duty_cycle = max(0.0, min(100.0, proportional + integral + derivative))
 
         self._state = PIDState(
+            current=current,
             error=error,
             proportional=proportional,
             integral=integral,
