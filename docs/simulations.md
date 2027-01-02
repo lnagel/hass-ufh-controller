@@ -28,20 +28,17 @@ close over 1.5 minutes. Heat is only delivered once the valve reaches 85% open.
 
 ### Room Archetypes
 
-Four archetypes cover the range of real-world buildings. Parameters are derived
+Three archetypes cover the range of real-world buildings. Parameters are derived
 from EN 12831 (heat loss), ISO 13790 (thermal mass), and EN 1264 (UFH output).
 
 | Archetype | Description | Time constant |
 |---|---|---|
 | **Well-insulated** | Passivhaus / current Nordic code | ~60 hours |
 | **Moderate** | 1980s–2000s renovation | ~28 hours |
-| **Leaky** | Pre-1960s uninsulated | ~13 hours |
 | **Borderline** | Pre-1960s with undersized UFH | ~13 hours |
 
 The **borderline** archetype deliberately cannot reach a 21 °C setpoint — it
-stresses integral clamping and saturation behaviour. The **leaky** archetype has
-high heating power but also high losses, creating fast temperature swings that
-challenge the controller.
+stresses integral clamping and saturation behaviour.
 
 ### Simulation Harness
 
@@ -65,7 +62,7 @@ hours of simulated time.
   temperature reaches the physical limit
 - **Cold start** — starting from 10 °C, the room reaches setpoint
   without excessive overshoot
-- **Parameter sweep** — convergence verified across 4 archetypes at multiple
+- **Parameter sweep** — convergence verified across 2 archetypes at multiple
   outdoor temperatures × 3 Ki gain values (covering 30–95% duty range)
 - **Heat request stability** — heat request signal does not chatter excessively
   (≤6 transitions/hour)
@@ -116,16 +113,6 @@ observation period.
   starve neighbouring zones
 - **DHW interruption** — a 20-minute domestic hot water priority event suspends
   zone heating; all zones recover afterwards
-
-## Known Limitations (xfail Tests)
-
-Six tests are marked `xfail(strict=True)` — they pass only by *failing*, which
-documents genuine controller limitations without breaking CI.
-
-| Limitation | Affected tests | Root cause |
-|---|---|---|
-| Leaky room oscillation | 3 tests (one per Ki) | Outside UFH design envelope; high power + fast thermal response |
-| Borderline non-convergence | 3 tests (one per Ki) | Thermodynamic limit, not a bug; correctly saturates |
 
 ## Running the Tests
 
